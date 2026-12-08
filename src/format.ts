@@ -45,5 +45,19 @@ Id muscoli validi: ${mus}
 Esempio:
 ${EXAMPLE}
 
-Rispondi solo con il CSV in un blocco di codice.`;
+Esercizi non in libreria:
+- Se un esercizio adatto alle mie esigenze non è nella lista sopra, NON sostituirlo con uno diverso solo per farlo rientrare: inseriscilo comunque nel CSV con un id nuovo in snake_case inglese (es. hip_thrust), compilando sempre la colonna muscles. L'app lo mostrerà con un manichino generico finché non viene aggiunto alla libreria 3D.
+- In quel caso, dopo il CSV aggiungi un secondo blocco di codice intitolato "ESERCIZI DA AGGIUNGERE" con un esercizio per riga in questo formato CSV:
+id,name,category,primary,secondary,equipment,alternate,start_position,end_position,cue
+  - category: una tra Gambe, Spinta, Tirata, Braccia e spalle, Core, Cardio
+  - primary / secondary: id muscoli validi separati da ;
+  - equipment: none, dumbbells, bar, mat o altro attrezzo da descrivere
+  - alternate: yes se si alterna destra/sinistra a ogni ripetizione, altrimenti no
+  - start_position: posizione di partenza con il muscolo ALLUNGATO (orientamento del corpo: in piedi / prono / supino / su un fianco / in sospensione; angoli approssimativi di spalle, gomiti, anche, ginocchia, busto; quali parti toccano terra)
+  - end_position: posizione con il muscolo CONTRATTO, descritta allo stesso modo
+  - cue: consiglio tecnico breve
+  Questa lista serve allo sviluppatore per creare le nuove animazioni: sii preciso sugli angoli e sui punti d'appoggio.
+- Se tutti gli esercizi sono già in libreria, non aggiungere il secondo blocco.
+
+Rispondi solo con il CSV in un blocco di codice (più l'eventuale blocco "ESERCIZI DA AGGIUNGERE").`;
 }
