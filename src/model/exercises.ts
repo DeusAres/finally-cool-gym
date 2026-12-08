@@ -56,7 +56,7 @@ const SYM = ['shFlex', 'shAbd', 'shRot', 'shTwist', 'el', 'hipFlex', 'hipAbd', '
 type SymKey = 'shFlex' | 'shAbd' | 'shRot' | 'shTwist' | 'el' | 'hipFlex' | 'hipAbd' | 'hipRot' | 'kn' | 'ank';
 type PoseIn = Pose & Partial<Record<SymKey, number>> & { flatFeet?: boolean };
 
-function P(p: PoseIn): Pose {
+export function P(p: PoseIn): Pose {
   const out: Pose = {};
   for (const [k, v] of Object.entries(p)) {
     if (k === 'flatFeet' || v === undefined) continue;

@@ -5,8 +5,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { toon, type Mannequin } from './mannequin';
+import { unlock } from '../achievements';
 
-export interface EggEvent { sfx?: string; msg?: string }
+export interface EggEvent { sfx?: string; msg?: string; ach?: string | false }
 type V = [number, number, number];
 
 const W = 15, D = 11, H = 6.5; // mezza larghezza, mezza profondità, altezza
@@ -123,9 +124,17 @@ export class Gym {
   private hemiBase = 1.1;
   private ufoAt = -1;
   private windowTaps: number[] = [];
+  private ev: Record<string, () => EggEvent> = {};
+  private lastEv = '';
+  private lamps: THREE.Mesh[] = [];
+  private starAt = -99;
+  private rainbowAt = -99;
   private static active = new Set<Gym>();
 
-  constructor(scene: THREE.Scene, private man: Mannequin, private emit: (e: EggEvent) => void) {
+  private emit: (e: EggEvent) => void;
+
+  constructor(scene: THREE.Scene, private man: Mannequin, out: (e: EggEvent) => void) {
+    this.emit = (e) => { if (e.ach) unlock(e.ach); out(e); };
     scene.background = new THREE.Color(FOG);
     scene.fog = new THREE.Fog(FOG, 9, 34);
     scene.add(this.root);
@@ -157,7 +166,7 @@ export class Gym {
   }
   toggleGold() {
     Gym.gold = !Gym.gold;
-    this.emit({ sfx: 'power', msg: Gym.gold ? '✦ MODALITÀ LEGGENDA ✦' : 'Di nuovo mortale.' });
+    this.emit({ ach: Gym.gold && 'gold', sfx: 'power', msg: Gym.gold ? '✦ MODALITÀ LEGGENDA ✦' : 'Di nuovo mortale.' });
   }
 
   dispose() { Gym.active.delete(this); }
@@ -255,7 +264,7 @@ export class Gym {
     const lamp = glow(0xf4f4f4);
     const lampGeo = new THREE.BoxGeometry(2.4, 0.06, 0.5);
     for (const x of [-11.2, -3.75, 3.75, 11.2]) for (const z of [-8.2, -2.7, 2.7, 8.2]) {
-      mesh(lampGeo, lamp, [x, H - 0.53, z], this.root);
+      this.lamps.push(mesh(lampGeo, lamp, [x, H - 0.53, z], this.root));
     }
   }
 
@@ -277,7 +286,7 @@ export class Gym {
     const mirror = mesh(new THREE.PlaneGeometry(14, 2.6), new THREE.MeshBasicMaterial({ map: mirrorTex }), [-W + 0.04, 1.75, -1], this.root, [0, Math.PI / 2, 0]);
     this.tappable(mirror, () => {
       const ghost = this.hour >= 3 && this.hour < 4;
-      this.emit(ghost ? { sfx: 'buzz', msg: 'Nello specchio c\'è qualcun altro. Anche lui non salta il leg day.' } : { msg: SAY(['Bella forma.', 'Lo specchio dice: ancora una serie.', 'Postura: approvata.']) });
+      this.emit(ghost ? { ach: 'ghost', sfx: 'buzz', msg: 'Nello specchio c\'è qualcun altro. Anche lui non salta il leg day.' } : { msg: SAY(['Bella forma.', 'Lo specchio dice: ancora una serie.', 'Postura: approvata.']) });
     });
     b.box([0.06, 2.75, 14.15], [-W + 0.03, 1.75, -1], 0x333c57);
 
@@ -310,7 +319,7 @@ export class Gym {
     gold.add(lbl);
     this.tappable(gold, () => {
       this.tween(0.5, (p) => (gold.position.y = 1.06 + Math.sin(p * Math.PI) * 0.03 * (1 - p)));
-      this.emit({ sfx: 'thud', msg: SAY(['Non si muove. Forse il prossimo anno.', '∞ kg. Riscaldamento consigliato.', 'Il manubrio ti guarda. Tu guardi il manubrio.']) });
+      this.emit({ ach: 'infinite', sfx: 'thud', msg: SAY(['Non si muove. Forse il prossimo anno.', '∞ kg. Riscaldamento consigliato.', 'Il manubrio ti guarda. Tu guardi il manubrio.']) });
     });
 
     // kettlebell in fila
@@ -327,7 +336,7 @@ export class Gym {
     mesh(new THREE.BoxGeometry(0.06, 0.03, 0.16), M(0xf4f4f4), [0, 0, 0], sock);
     mesh(new THREE.BoxGeometry(0.06, 0.031, 0.05), M(0xb13e53), [0, 0, -0.07], sock);
     mesh(new THREE.BoxGeometry(0.06, 0.03, 0.08), M(0xf4f4f4), [0, 0, 0.1], sock, [0, 0.9, 0]);
-    this.tappable(sock, () => this.emit({ sfx: 'blip', msg: 'Trovato il calzino perso! L\'altro è ancora disperso.' }));
+    this.tappable(sock, () => this.emit({ ach: 'sock', sfx: 'blip', msg: 'Trovato il calzino perso! L\'altro è ancora disperso.' }));
 
     // rack con dischi a parete
     for (let i = 0; i < 5; i++) {
@@ -382,9 +391,10 @@ export class Gym {
         h.rotation.y = Math.PI;
         let speed = 1;
         this.updaters.push((t) => { h.position.y = 0.2 + Math.abs(Math.sin(t * 14 * speed)) * 0.02; });
+        this.ev.hamster = () => { speed = 3.2; this.tween(8, () => {}, () => (speed = 1)); return { sfx: 'squeak', msg: 'Il criceto sul tapis roulant è partito a tutta velocità!' }; };
         this.tappable(h, () => {
           speed = speed > 1 ? 1 : 2.2;
-          this.emit({ sfx: 'squeak', msg: speed > 1 ? 'Il criceto ha visto il tuo ritmo e accelera.' : 'Il criceto rallenta. Rispetta il recupero.' });
+          this.emit({ ach: speed > 1 && 'hamster', sfx: 'squeak', msg: speed > 1 ? 'Il criceto ha visto il tuo ritmo e accelera.' : 'Il criceto rallenta. Rispetta il recupero.' });
         });
       }
     }
@@ -449,7 +459,8 @@ export class Gym {
       bagA += bagV * dt;
       bag.rotation.x = bagA;
     });
-    this.tappable(bag, () => { bagV += 1.2; this.emit({ sfx: 'thud', msg: Math.random() < 0.25 ? 'Il sacco non ha sentito niente.' : undefined }); });
+    this.ev.bag = () => { bagV += 2.4; return { sfx: 'swish', msg: 'Una corrente d\'aria fa dondolare il sacco.' }; };
+    this.tappable(bag, () => { bagV += 1.2; this.emit({ ach: 'punch', sfx: 'thud', msg: Math.random() < 0.25 ? 'Il sacco non ha sentito niente.' : undefined }); });
 
     // anelli e corda
     const rings = group([2.2, H - 0.4, -6], this.root);
@@ -488,21 +499,57 @@ export class Gym {
     mesh(new THREE.CylinderGeometry(0.23, 0.15, 0.35, 10, 1, true), new THREE.MeshBasicMaterial({ color: 0xf4f4f4, wireframe: true }), [0, -0.18, 0.3], hoop);
     const ball = mesh(new THREE.SphereGeometry(0.12, 10, 8), M(0xef7d57), [0, 0, 0], this.root);
     ball.visible = false;
-    this.tappable(hoop, () => {
+    const shoot = (ghost: boolean) => {
       if (ball.visible) return;
       ball.visible = true;
       const from = new THREE.Vector3(9, 1.8, 6.5), to = new THREE.Vector3(W - 0.35, 3.15, 6.5);
-      const made = Math.random() < 0.7;
+      const made = ghost || Math.random() < 0.7;
       if (!made) to.z += 0.35;
       this.tween(1.1, (p) => {
         ball.position.lerpVectors(from, to, p);
         ball.position.y += Math.sin(p * Math.PI) * 1.4;
       }, () => {
-        this.emit(made ? { sfx: 'swish', msg: 'SWISH! +2' } : { sfx: 'thud', msg: 'Ferro. Ritenta.' });
+        if (ghost) this.emit({ sfx: 'swish' });
+        else this.emit(made ? { ach: 'swish', sfx: 'swish', msg: 'SWISH! +2' } : { sfx: 'thud', msg: 'Ferro. Ritenta.' });
         const s = ball.position.clone();
         this.tween(0.6, (p) => { ball.position.set(s.x - p * 0.5, s.y * (1 - p) + 0.12, s.z); }, () => (ball.visible = false));
       });
-    });
+    };
+    this.tappable(hoop, () => shoot(false));
+    this.ev.ghostshot = () => { shoot(true); return { msg: 'Laggiù qualcuno di invisibile ha appena tirato a canestro.' }; };
+
+    // palla medica che rotola davanti alla pedana
+    const roll = mesh(new THREE.SphereGeometry(0.13, 10, 8), M(0x257179), [0, 0.13, 0], this.root);
+    roll.visible = false;
+    this.ev.ball = () => {
+      roll.visible = true;
+      const dir = Math.random() < 0.5 ? 1 : -1;
+      this.tween(5, (p) => { roll.position.set(dir * (-7 + p * 14), 0.13, 3.4 + Math.sin(p * 3) * 0.3); roll.rotation.z = -dir * p * 14 / 0.13; }, () => (roll.visible = false));
+      return { sfx: 'thud', msg: 'Una palla medica rotola via davanti a te.' };
+    };
+
+    // coriandoli sopra il manichino
+    const N = 160;
+    const cpos = new Float32Array(N * 3), ccol = new Float32Array(N * 3), cvel: number[] = [];
+    const pal = [0xb13e53, 0xffcd75, 0xa7f070, 0x41a6f6, 0xef7d57].map((c) => new THREE.Color(c));
+    for (let i = 0; i < N; i++) { const c = pal[i % pal.length]; ccol.set([c.r, c.g, c.b], i * 3); }
+    const cgeo = new THREE.BufferGeometry();
+    cgeo.setAttribute('position', new THREE.BufferAttribute(cpos, 3));
+    cgeo.setAttribute('color', new THREE.BufferAttribute(ccol, 3));
+    const conf = new THREE.Points(cgeo, new THREE.PointsMaterial({ size: 0.06, vertexColors: true }));
+    conf.visible = false;
+    conf.frustumCulled = false;
+    this.root.add(conf);
+    this.ev.confetti = () => {
+      conf.visible = true;
+      cvel.length = 0;
+      for (let i = 0; i < N; i++) { cpos.set([(Math.random() - 0.5) * 3, 3 + Math.random() * 1.5, (Math.random() - 0.5) * 3], i * 3); cvel.push(0.4 + Math.random() * 0.6, Math.random() * 6); }
+      this.tween(5, () => {
+        for (let i = 0; i < N; i++) { cpos[i * 3 + 1] = Math.max(0.01, cpos[i * 3 + 1] - cvel[i * 2] * 0.016); cpos[i * 3] += Math.sin(this.time * 3 + cvel[i * 2 + 1]) * 0.004; }
+        cgeo.attributes.position.needsUpdate = true;
+      }, () => (conf.visible = false));
+      return { sfx: 'set', msg: 'Dagli spalti qualcuno applaude!' };
+    };
   }
 
   // ---------------------------------------------------------- zona relax, ingresso, servizi
@@ -544,7 +591,7 @@ export class Gym {
     this.tappable(cat, () => {
       pets++;
       awake = this.time + 3;
-      this.emit(pets % 5 === 0 ? { sfx: 'purr', msg: 'Il gatto approva il tuo allenamento. Evento raro.' } : { sfx: 'meow' });
+      this.emit(pets % 5 === 0 ? { ach: 'cat', sfx: 'purr', msg: 'Il gatto approva il tuo allenamento. Evento raro.' } : { sfx: 'meow' });
     });
 
     // pianta che cresce con gli allenamenti completati
@@ -566,7 +613,7 @@ export class Gym {
       l.rotation.z = 0.3 + lr() * 0.3;
     }
     if (done >= 10) mesh(new THREE.SphereGeometry(0.07, 8, 6), M(0xb13e53), [0, 0.38 + stemH, 0], plant); // fiore
-    this.tappable(plant, () => this.emit({ sfx: 'blip', msg: done === 0 ? 'Un germoglio. Sembra aspettare qualcosa.' : `Allenamenti completati: ${done}. La pianta ringrazia.` }));
+    this.tappable(plant, () => this.emit({ ach: done >= 10 && 'flower', sfx: 'blip', msg: done === 0 ? 'Un germoglio. Sembra aspettare qualcosa.' : `Allenamenti completati: ${done}. La pianta ringrazia.` }));
 
     // altre piante
     for (const [x, z] of [[-14, -10], [14, -10], [-14, 10.3], [-8, 10.3], [8.5, -10.2]]) {
@@ -583,7 +630,7 @@ export class Gym {
     mesh(new THREE.BoxGeometry(0.04, 0.015, 0.03), M(0xef7d57), [0.095, 0.095, 0], duck);
     this.tappable(duck, () => {
       this.tween(0.4, (p) => (duck.position.y = 1.42 + Math.sin(p * Math.PI) * 0.15));
-      this.emit({ sfx: 'squeak' });
+      this.emit({ ach: 'duck', sfx: 'squeak' });
     });
     b.cyl(0.05, 0.1, [-2.5, 0.05, D - 0.35], 0x566c86, undefined, 6);
 
@@ -596,7 +643,7 @@ export class Gym {
       for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) { g.fillStyle = cols[(r + c) % 4]; g.fillRect(2 + c * 5, 2 + r * 7, 3, 5); }
     });
     mesh(new THREE.PlaneGeometry(0.6, 1.1), new THREE.MeshBasicMaterial({ map: vtex }), [-0.1, 1.15, 0.41], vend);
-    this.tappable(vend, () => this.emit({ sfx: 'glug', msg: SAY(['+10 HP', 'Bevanda isotonica: +1 resistenza.', 'Esaurito. Come te dopo il leg day.']) }));
+    this.tappable(vend, () => this.emit({ ach: 'vending', sfx: 'glug', msg: SAY(['+10 HP', 'Bevanda isotonica: +1 resistenza.', 'Esaurito. Come te dopo il leg day.']) }));
 
     // cabinato arcade
     const arc = group([-W + 0.55, 0, 9.4], this.root, Math.PI / 2);
@@ -622,7 +669,7 @@ export class Gym {
     this.updaters.push((t) => { if (t - lastA > 0.1) { lastA = t; drawArcade(t); } });
     this.tappable(arc, () => {
       coins++;
-      this.emit(coins === 3 ? { sfx: 'coin', msg: 'NUOVO RECORD! Sei il campione di questa palestra.' } : { sfx: 'coin' });
+      this.emit(coins === 3 ? { ach: 'arcade', sfx: 'coin', msg: 'NUOVO RECORD! Sei il campione di questa palestra.' } : { sfx: 'coin' });
     });
 
     // armadietti con il numero 42 che si apre
@@ -641,7 +688,7 @@ export class Gym {
           open = !open;
           const from = door.rotation.y, to = open ? 1.6 : 0;
           this.tween(0.4, (p) => (door.rotation.y = from + (to - from) * p));
-          if (open) this.emit({ sfx: 'blip', msg: SAY(['Dentro c\'è un asciugamano e la risposta a tutto.', 'Un biglietto: "ricordati di respirare".', 'Odore di eroi. E di calzini.']) });
+          if (open) this.emit({ ach: 'locker', sfx: 'blip', msg: SAY(['Dentro c\'è un asciugamano e la risposta a tutto.', 'Un biglietto: "ricordati di respirare".', 'Odore di eroi. E di calzini.']) });
         });
         b.box([0.4, 0.05, 0.3], [x, 1.2, D - 0.25], 0xf4f4f4);
       }
@@ -658,7 +705,7 @@ export class Gym {
     const bell = group([10, 1.16, 8.3], this.root);
     mesh(new THREE.SphereGeometry(0.06, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), M(0xffcd75), [0, 0, 0], bell);
     mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.015, 10), M(0x333c57), [0, -0.005, 0], bell);
-    this.tappable(bell, () => this.emit({ sfx: 'ding', msg: SAY(['Arrivo subito! (non arriva nessuno)', 'La reception è chiusa: oggi gestisci tutto tu.']) }));
+    this.tappable(bell, () => this.emit({ ach: 'bell', sfx: 'ding', msg: SAY(['Arrivo subito! (non arriva nessuno)', 'La reception è chiusa: oggi gestisci tutto tu.']) }));
     const dino = group([11.5, 1.16, 8.3], this.root, -0.6);
     const dm = M(0xa7f070);
     mesh(new THREE.SphereGeometry(0.05, 8, 6), dm, [0, 0.06, 0], dino).scale.set(1.4, 1, 1);
@@ -667,7 +714,7 @@ export class Gym {
     for (const sz of [-1, 1]) mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.04, 4), dm, [0, 0.02, sz * 0.03], dino);
     this.tappable(dino, () => {
       this.tween(0.3, (p) => (dino.rotation.z = Math.sin(p * Math.PI * 4) * 0.2));
-      this.emit({ sfx: 'rawr', msg: 'RAWR. (Anche lui fa le braccine corte.)' });
+      this.emit({ ach: 'dino', sfx: 'rawr', msg: 'RAWR. (Anche lui fa le braccine corte.)' });
     });
 
     // porta d'ingresso e porta "STAFF"
@@ -678,7 +725,7 @@ export class Gym {
     mesh(new THREE.BoxGeometry(0.9, 2.1, 0.05), M(0x566c86), [0, 1.05, 0], staff);
     const sTex = canvasTex(48, 16, (g) => { g.fillStyle = '#ffcd75'; g.fillRect(0, 0, 48, 16); text(g, 'STAFF', 24, 4, '#1a1c2c', 8, 'center'); });
     mesh(new THREE.PlaneGeometry(0.5, 0.17), new THREE.MeshBasicMaterial({ map: sTex }), [0, 1.65, 0.03], staff);
-    this.tappable(staff, () => this.emit({ sfx: 'buzz', msg: 'Accesso negato. Prima 100 squat.' }));
+    this.tappable(staff, () => this.emit({ ach: 'staff', sfx: 'buzz', msg: 'Accesso negato. Prima 100 squat.' }));
 
     // interruttore della luce
     const sw = group([0.5 + 1.4, 1.3, D - 0.06], this.root, Math.PI);
@@ -708,11 +755,43 @@ export class Gym {
     this.tappable(disco, () => this.setParty(!this.party));
   }
 
-  private setParty(on: boolean) {
+  private setParty(on: boolean, silent = false) {
     this.party = on;
     for (const l of this.partyLights) { l.visible = on; l.intensity = on ? 6 : 0; }
     if (this.hemi) this.hemi.intensity = on ? this.hemiBase * 0.45 : this.hemiBase;
-    this.emit(on ? { sfx: 'disco', msg: '♪ PARTY MODE ♪' } : { sfx: 'blip' });
+    if (!silent) this.emit(on ? { ach: 'party', sfx: 'disco', msg: '♪ PARTY MODE ♪' } : { sfx: 'blip' });
+  }
+
+  /** Evento casuale (durante recuperi e pause). Restituisce l'id dell'evento. */
+  randomEvent(seed = Math.random() * 1e9) {
+    const extra: Record<string, () => EggEvent> = {
+      ufo: () => { this.ufoAt = this.time; return { sfx: 'ufo', msg: 'Guarda fuori dalla finestra…' }; },
+      party: () => {
+        if (this.party) return { msg: 'La festa continua!' };
+        this.setParty(true, true);
+        this.tween(7, () => {}, () => this.setParty(false, true));
+        return { sfx: 'disco', msg: 'Qualcuno ha toccato l\'interruttore sbagliato…' };
+      },
+      blackout: () => {
+        this.tween(2.2, (p) => {
+          const off = Math.floor(p * 9) % 2 === 0 && p < 0.95;
+          for (const l of this.lamps) l.visible = !off;
+          if (this.hemi && !this.party) this.hemi.intensity = off ? this.hemiBase * 0.25 : this.hemiBase;
+        }, () => { for (const l of this.lamps) l.visible = true; if (this.hemi && !this.party) this.hemi.intensity = this.hemiBase; });
+        return { sfx: 'buzz', msg: 'Sbalzo di corrente! Tranquillo, il timer non si ferma.' };
+      },
+      star: () => { this.starAt = this.time; return { sfx: 'ding', msg: 'Una stella cadente! Esprimi un desiderio.' }; },
+      rainbow: () => { this.rainbowAt = this.time; return { sfx: 'ding', msg: 'È spuntato un arcobaleno fuori.' }; },
+    };
+    const all = { ...this.ev, ...extra };
+    const keys = Object.keys(all).filter((k) => k !== this.lastEv && !(k === 'star' && !this.night) && !(k === 'rainbow' && this.night));
+    let x = Math.floor(seed) >>> 0;
+    x = (x * 2654435761) >>> 0;
+    const k = keys[x % keys.length];
+    this.lastEv = k;
+    const e = all[k]();
+    this.emit({ ...e, ach: 'ev_' + k });
+    return k;
   }
 
   // ---------------------------------------------------------- pareti: finestre, insegna, orologio, poster
@@ -766,6 +845,18 @@ export class Gym {
           if (p > 0.45 && p < 0.55) { sg.fillStyle = 'rgba(167,240,112,0.35)'; sg.fillRect(x - 2, y + 2, 5, 30 - y); }
         }
       }
+      // stella cadente / arcobaleno
+      if (t - this.starAt < 1.6) {
+        const p = (t - this.starAt) / 1.6, x = 30 + p * 110, y = 3 + p * 12;
+        sg.fillStyle = '#f4f4f4'; sg.fillRect(x, y, 2, 1);
+        sg.fillStyle = 'rgba(244,244,244,0.5)'; for (let k = 1; k < 10; k++) sg.fillRect(x - k * 2, y - k, 2, 1);
+      }
+      if (t - this.rainbowAt < 12) {
+        const cols = ['#b13e53', '#ef7d57', '#ffcd75', '#a7f070', '#41a6f6', '#5d275d'];
+        sg.globalAlpha = Math.min(1, (12 - (t - this.rainbowAt)) / 2, (t - this.rainbowAt) / 1.5) * 0.8;
+        cols.forEach((c, k) => { sg.strokeStyle = c; sg.lineWidth = 1; sg.beginPath(); sg.arc(90, 40, 34 - k, Math.PI, 0); sg.stroke(); });
+        sg.globalAlpha = 1;
+      }
       // skyline
       for (const [x, w, hh] of buildings) {
         sg.fillStyle = '#1a1c2c'; sg.fillRect(x, 32 - hh, w, hh);
@@ -793,7 +884,7 @@ export class Gym {
       this.tappable(win, () => {
         const now = this.time;
         this.windowTaps = this.windowTaps.filter((x) => now - x < 4).concat(now);
-        if (this.windowTaps.length >= 6 && this.ufoAt < 0) { this.windowTaps = []; this.ufoAt = now; this.emit({ sfx: 'ufo', msg: 'Hai chiamato qualcuno?' }); }
+        if (this.windowTaps.length >= 6 && this.ufoAt < 0) { this.windowTaps = []; this.ufoAt = now; this.emit({ ach: 'contact', sfx: 'ufo', msg: 'Hai chiamato qualcuno?' }); }
       });
       b.box([ww + 0.2, 0.12, 0.2], [x, wy + wh / 2, -D + 0.05], 0x1a1c2c);
       b.box([ww + 0.3, 0.1, 0.35], [x, wy - wh / 2, -D + 0.12], 0x94b0c2);
@@ -822,7 +913,21 @@ export class Gym {
       pig.rotation.y = Math.cos(t * 0.3) > 0 ? 0 : Math.PI;
       pig.children[1].position.y = 0.12 + (Math.floor(t * 4) % 2) * 0.012;
     });
-    this.tappable(pig, () => { pigAway = this.time + 20; this.emit({ sfx: 'coo', msg: 'Il piccione se ne va offeso.' }); });
+    this.ev.pigeon = () => {
+      pigAway = this.time + 7;
+      const fly = pig.clone();
+      this.root.add(fly);
+      fly.visible = true;
+      const from = new THREE.Vector3(2.6, 1.8, -D + 0.3), to = new THREE.Vector3(-6, 3.5, D - 1);
+      fly.rotation.y = Math.atan2(-(to.z - from.z), to.x - from.x);
+      this.tween(5, (p) => {
+        fly.position.lerpVectors(from, to, p);
+        fly.position.y = THREE.MathUtils.lerp(from.y, to.y, p) + Math.sin(p * Math.PI) * 0.9;
+        fly.scale.y = 1 + Math.sin(this.time * 30) * 0.4;
+      }, () => this.root.remove(fly));
+      return { sfx: 'coo', msg: 'Un piccione è entrato dalla finestra e ti sorvola!' };
+    };
+    this.tappable(pig, () => { pigAway = this.time + 20; this.emit({ ach: 'pigeon', sfx: 'coo', msg: 'Il piccione se ne va offeso.' }); });
 
     // insegna al neon (1 aprile: altra scritta)
     const april = this.month === 4 && this.day === 1;
@@ -852,7 +957,7 @@ export class Gym {
         neon.redraw();
       }
     });
-    this.tappable(sign, () => { off = -1; nextFlick = this.time + 0.05; this.emit({ sfx: 'buzz' }); });
+    this.tappable(sign, () => { off = -1; nextFlick = this.time + 0.05; this.emit({ ach: april && 'uncool', sfx: 'buzz' }); });
 
     // orologio vero
     const clock = group([-9, 5.3, -D + 0.04], this.root);
@@ -873,7 +978,7 @@ export class Gym {
     this.tappable(clock, () => {
       const d = this.now;
       const hm = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
-      this.emit({ sfx: 'tick', msg: hm === '13:37' ? 'È un orario molto elite.' : d.getHours() < 6 ? `${hm}. Allenamento notturno: rispetto.` : `${hm}. Ottimo momento per una serie in più.` });
+      this.emit({ ach: hm === '13:37' ? 'leet' : d.getHours() < 6 && 'night', sfx: 'tick', msg: hm === '13:37' ? 'È un orario molto elite.' : d.getHours() < 6 ? `${hm}. Allenamento notturno: rispetto.` : `${hm}. Ottimo momento per una serie in più.` });
     });
 
     // poster in pixel art
@@ -895,7 +1000,7 @@ export class Gym {
         if (idx === 2) text(g, 'ciao :)', 60, 72, bg === '#257179' ? '#2f8a93' : '#000', 4, 'right'); // quasi invisibile
       });
       const p = mesh(new THREE.PlaneGeometry(1.4, 1.75), new THREE.MeshBasicMaterial({ map: tex }), pos, this.root, [0, ry, 0]);
-      this.tappable(p, () => this.emit(idx === 2 ? { sfx: 'blip', msg: 'Hai trovato il messaggio piccolo piccolo. Ciao!' } : { msg: lines.join(' ') + '.' }));
+      this.tappable(p, () => this.emit(idx === 2 ? { ach: 'tiny', sfx: 'blip', msg: 'Hai trovato il messaggio piccolo piccolo. Ciao!' } : { msg: lines.join(' ') + '.' }));
     });
 
     // lavagna con il WOD
@@ -917,7 +1022,7 @@ export class Gym {
     mesh(new THREE.BoxGeometry(0.14, 0.05, 0.14), M(0x333c57), [0, 0.025, 0], trophy);
     mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.12, 6), M(0xffcd75), [0, 0.11, 0], trophy);
     mesh(new THREE.CylinderGeometry(0.09, 0.04, 0.14, 10), M(0xffcd75), [0, 0.24, 0], trophy);
-    this.tappable(trophy, () => this.emit({ sfx: 'set', msg: 'Trofeo di partecipazione. Meritatissimo.' }));
+    this.tappable(trophy, () => this.emit({ ach: 'trophy', sfx: 'set', msg: 'Trofeo di partecipazione. Meritatissimo.' }));
     for (let i = 0; i < 4; i++) b.box([0.06, 0.24, 0.18], [-4.7 + i * 0.08, 2.75, -D + 0.15], [0xb13e53, 0x3b5dc9, 0x38b764, 0xffcd75][i]);
 
     // tana del topo nel battiscopa
@@ -927,10 +1032,19 @@ export class Gym {
     mesh(new THREE.SphereGeometry(0.035, 8, 6), M(0x94b0c2), [0, 0.03, 0], mouse).scale.set(1, 0.8, 1.5);
     for (const sx of [-1, 1]) mesh(new THREE.SphereGeometry(0.014, 5, 4), M(0xef7d57), [sx * 0.02, 0.06, -0.02], mouse);
     mouse.visible = false;
+    this.ev.mouse = () => {
+      mouse.visible = true;
+      this.tween(4.5, (p) => {
+        const q = Math.min(1, p * 1.3);
+        mouse.position.set(W - 0.1 - q * (W * 2 - 0.4), 0, 1.2 + Math.sin(q * Math.PI) * 2.4);
+        mouse.rotation.y = -Math.PI / 2;
+      }, () => { mouse.visible = false; mouse.position.set(W - 0.1, 0, 1.2); });
+      return { sfx: 'squeak', msg: 'Un topolino attraversa la palestra di corsa!' };
+    };
     this.tappable(hole, () => {
       mouse.visible = true;
       this.tween(2.2, (p) => (mouse.position.x = W - 0.1 - Math.sin(p * Math.PI) * 0.18), () => (mouse.visible = false));
-      this.emit({ sfx: 'squeak' });
+      this.emit({ ach: 'mouse', sfx: 'squeak' });
     });
   }
 
@@ -960,7 +1074,7 @@ export class Gym {
         b.box([0.35, 0.3, 0.35], [px, 0.15, pz], c);
         b.box([0.37, 0.31, 0.06], [px, 0.155, pz], 0xf4f4f4);
       }
-      this.tappable(star, () => this.emit({ sfx: 'ding', msg: 'Buone feste! Il panettone conta come carico.' }));
+      this.tappable(star, () => this.emit({ ach: 'xmas', sfx: 'ding', msg: 'Buone feste! Il panettone conta come carico.' }));
       // cappellino al manichino
       const hat = new THREE.Group();
       hat.position.set(0, 0.09 + 0.17, -0.01);
@@ -981,7 +1095,7 @@ export class Gym {
         g.fillRect(3, 8, 10, 2); g.fillRect(5, 7, 2, 1); g.fillRect(9, 10, 2, 1);
       });
       mesh(new THREE.PlaneGeometry(0.3, 0.22), new THREE.MeshBasicMaterial({ map: face, transparent: true }), [0, 0.22, 0.301], pk);
-      this.tappable(pk, () => this.emit({ sfx: 'buzz', msg: 'Dolcetto o squat?' }));
+      this.tappable(pk, () => this.emit({ ach: 'pumpkin', sfx: 'buzz', msg: 'Dolcetto o squat?' }));
     }
     if (m === 2 && d === 14) {
       const heart = canvasTex(16, 16, (g) => { g.fillStyle = '#b13e53'; g.fillRect(3, 4, 4, 4); g.fillRect(9, 4, 4, 4); g.fillRect(2, 6, 12, 3); g.fillRect(4, 9, 8, 2); g.fillRect(6, 11, 4, 2); });
@@ -989,6 +1103,7 @@ export class Gym {
         const s = sprite(heart, 0.4, 0.4);
         s.position.set(-4 + i * 1.6, 4.5, -6 + (i % 2) * 2);
         this.root.add(s);
+        this.tappable(s, () => this.emit({ ach: 'heart', sfx: 'ding', msg: 'Ama anche il leg day.' }));
         this.updaters.push((t) => (s.position.y = 4.5 + Math.sin(t + i) * 0.2));
       }
     }
@@ -1001,6 +1116,6 @@ export function watchSecretCode(onToggle: (on: boolean) => void) {
   let i = 0;
   window.addEventListener('keydown', (e) => {
     i = e.code === seq[i] ? i + 1 : e.code === seq[0] ? 1 : 0;
-    if (i === seq.length) { i = 0; Gym.gold = !Gym.gold; onToggle(Gym.gold); }
+    if (i === seq.length) { i = 0; Gym.gold = !Gym.gold; if (Gym.gold) unlock('gold'); onToggle(Gym.gold); }
   });
 }

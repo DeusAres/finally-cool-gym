@@ -432,6 +432,27 @@ export class Mannequin {
 
   joint3(name: string) { return this.j[name]; }
 
+  /** Stato dello scheletro (posizione + rotazioni), per fondere due pose già risolte. */
+  capture(out: number[] = []) {
+    out.length = 0;
+    out.push(this.root.position.x, this.root.position.y, this.root.position.z);
+    for (const o of [this.pelvis, ...Object.values(this.j)]) out.push(o.quaternion.x, o.quaternion.y, o.quaternion.z, o.quaternion.w);
+    return out;
+  }
+
+  blendCaptured(a: number[], b: number[], k: number) {
+    this.root.position.set(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k);
+    const qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
+    let i = 3;
+    for (const o of [this.pelvis, ...Object.values(this.j)]) {
+      qa.set(a[i], a[i + 1], a[i + 2], a[i + 3]);
+      qb.set(b[i], b[i + 1], b[i + 2], b[i + 3]);
+      o.quaternion.slerpQuaternions(qa, qb, k);
+      i += 4;
+    }
+    this.root.updateMatrixWorld(true);
+  }
+
   /** Il mesh appartiene al manichino? */
   owns(o: THREE.Object3D) {
     for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p === this.root) return true;

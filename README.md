@@ -10,6 +10,8 @@ con i muscoli coinvolti evidenziati. Nessun server: i programmi arrivano da file
 - **Modello 3D ruotabile** (trascina / pizzica), rendering a bassa risoluzione per l'effetto pixel art
 - **39 movimenti** a corpo libero e con attrezzi (manubri, kettlebell, bilanciere, elastico, palla medica, panca, box, sbarra)
 - **Palestra open space** arredata attorno al manichino, con il cielo dell'ora reale alle finestre (qualcosa reagisce al tocco)
+- **Recuperi e pause vivi**: il manichino posa l'attrezzo e fa cose sue, in palestra capitano eventi a sorpresa (disattivabili)
+- **Trofei** nascosti: si vede solo la sagoma finché non li sblocchi
 - **Modalità studio**: solo modello in loop, con velocità ×0.5, per imparare il movimento prima di iniziare
 - **Import CSV** (anche più programmi per file), salvataggio in locale, recuperi tra ripetizioni/serie/esercizi
 - **Voce** con la sintesi vocale del sistema (italiano), **suoni** generati con Web Audio
@@ -41,6 +43,8 @@ Il deploy è automatico a ogni push su `main`: il workflow compila e pubblica `d
 | `src/model/exercises.ts` | libreria esercizi: posa A (allungato) e B (contratto) |
 | `src/model/stage.ts` | scena three.js, camera orbitale, ancoraggio a terra, attrezzi |
 | `src/model/gym.ts` | la palestra attorno al manichino |
+| `src/model/idle.ts` | animazioni del manichino a riposo |
+| `src/achievements.ts` | trofei |
 | `src/main.ts` | schermate e UI |
 
 ### Aggiungere un esercizio

@@ -7,7 +7,8 @@ import { AudioEngine, Voice } from './audio';
 import { claudePrompt, COLUMNS, CSV_HEADER, EXAMPLE } from './format';
 import { EXERCISES, fallbackExercise, type ExerciseDef } from './model/exercises';
 import { MUSCLES, normalizeMuscle, type MuscleId } from './model/mannequin';
-import { Stage } from './model/stage';
+import { Stage, type IdleState } from './model/stage';
+import { ACHIEVEMENTS, onUnlock, unlock, unlocked } from './achievements';
 import { watchSecretCode } from './model/gym';
 import type { Sfx } from './audio';
 import { Player } from './player';
@@ -22,8 +23,8 @@ const app = document.getElementById('app')!;
 const audio = new AudioEngine();
 const voice = new Voice();
 
-interface Settings { sfx: boolean; voice: boolean; voicePhases: boolean }
-const settings: Settings = { sfx: true, voice: true, voicePhases: false, ...load('fcg.settings', {}) };
+interface Settings { sfx: boolean; voice: boolean; voicePhases: boolean; events: boolean }
+const settings: Settings = { sfx: true, voice: true, voicePhases: false, events: true, ...load('fcg.settings', {}) };
 const applySettings = () => {
   audio.sfxOn = settings.sfx;
   voice.on = settings.voice;
@@ -50,9 +51,9 @@ function mount(html: string): HTMLElement {
   return app;
 }
 
-function toast(msg: string) {
+function toast(msg: string, cls = '') {
   const t = document.createElement('div');
-  t.className = 'toast';
+  t.className = 'toast ' + cls;
   t.textContent = msg;
   document.body.appendChild(t);
   setTimeout(() => t.remove(), 2200);
@@ -86,6 +87,52 @@ function makeStage(host: HTMLElement) {
   };
   return st;
 }
+onUnlock((a) => {
+  setTimeout(() => { toast(`🏆 ${a.icon} ${a.name}`, 'ach'); audio.play('coin'); }, 700);
+});
+
+/**
+ * Vita del manichino fuori dalle fasi: nei recuperi lunghi, in pausa e a fine allenamento fa cose
+ * a caso; intanto nella palestra succede qualcosa (se gli eventi sono attivi).
+ */
+function lifeDriver(stage: Stage) {
+  let pausedSince = -1;
+  let doneSince = -1;
+  const fired = new Set<string>();
+  const fire = (key: string, seed: number) => {
+    if (!settings.events || fired.has(key)) return;
+    fired.add(key);
+    stage.gym.randomEvent(seed);
+  };
+  return (playing: boolean, st: ReturnType<typeof modelState>, pos: number): IdleState | null => {
+    const now = performance.now() / 1000;
+    const s = st.s;
+    if (s.kind === 'done') {
+      if (doneSince < 0) doneSince = now;
+      if (now - doneSince > 1.2) fire('done', 7);
+      return now - doneSince > 0.8 ? { seed: 4242, time: now - doneSince - 0.8, celebrate: true } : null;
+    }
+    doneSince = -1;
+    const dur = s.end - s.start;
+    const rest = (s.kind === 'rest' || s.kind === 'rest-set' || s.kind === 'rest-ex' || s.kind === 'prep') && dur >= 5;
+    const elapsed = pos - s.start, remaining = s.end - pos;
+    const base = rest && elapsed > 0.3 && remaining > 1.1 ? { seed: st.i * 7919 + 13, time: elapsed - 0.3 } : null;
+    if (playing) {
+      pausedSince = -1;
+      if (rest && s.kind !== 'prep') {
+        if (elapsed >= 2 && remaining > 2) fire(`${st.i}:0`, st.i * 31 + 1);
+        if (dur >= 35 && elapsed >= dur * 0.55 && remaining > 2) fire(`${st.i}:1`, st.i * 31 + 2);
+      }
+      return base;
+    }
+    if (pausedSince < 0) pausedSince = now;
+    const pt = now - pausedSince;
+    if (pt > 4) fire(`p${pausedSince}:${Math.floor((pt - 4) / 14)}`, Math.floor(pausedSince * 1000) + Math.floor(pt / 14));
+    if (base) return { seed: base.seed, time: base.time + pt };
+    return pt > 1.5 ? { seed: st.i * 7919 + 77, time: pt - 1.5 } : null;
+  };
+}
+
 watchSecretCode((on) => { audio.unlock(); audio.play('power'); toast(on ? '✦ MODALITÀ LEGGENDA ✦' : 'Di nuovo mortale.'); });
 
 // ------------------------------------------------------------ helpers esercizi
@@ -164,6 +211,14 @@ function home() {
     </div>
 
     <div class="panel stack">
+      <h2>TROFEI</h2>
+      <div class="row">
+        <button class="btn" id="ach">🏆 ${unlocked().size}/${ACHIEVEMENTS.length}</button>
+        <button class="btn icon ${settings.events ? 'on' : 'ghost'}" id="s-ev">Eventi a sorpresa</button>
+      </div>
+    </div>
+
+    <div class="panel stack">
       <h2>AUDIO</h2>
       <div class="row">
         <button class="btn icon ${settings.sfx ? 'on' : 'ghost'}" id="s-sfx">♪ Suoni</button>
@@ -226,6 +281,8 @@ function home() {
     } else if (t.id === 'demo') importCsv(demoCsv, 'demo');
     else if (t.id === 'format') formatView();
     else if (t.id === 'lib') libraryView();
+    else if (t.id === 'ach') trophiesView();
+    else if (t.id === 's-ev') { settings.events = !settings.events; applySettings(); home(); }
     else if (t.id === 's-sfx') { settings.sfx = !settings.sfx; applySettings(); home(); }
     else if (t.id === 's-voice') { settings.voice = !settings.voice; applySettings(); home(); }
     else if (t.id === 's-vph') { settings.voicePhases = !settings.voicePhases; applySettings(); home(); }
@@ -277,6 +334,18 @@ function programView(p: Program) {
 }
 
 // ------------------------------------------------------------ LIBRERIA
+
+function trophiesView() {
+  const got = unlocked();
+  const el = mount(`
+  <div class="screen">
+    <div class="topbar"><button class="btn ghost icon" id="back">◀</button><h2>TROFEI ${got.size}/${ACHIEVEMENTS.length}</h2></div>
+    <div class="ach-grid">${ACHIEVEMENTS.map((a) => got.has(a.id)
+      ? `<div class="ach"><div class="ic">${a.icon}</div><div class="nm">${esc(a.name)}</div></div>`
+      : `<div class="ach locked"><div class="ic">${a.icon}</div><div class="nm">???</div></div>`).join('')}</div>
+  </div>`);
+  el.onclick = (e) => { if ((e.target as HTMLElement).closest('#back')) home(); };
+}
 
 function libraryView() {
   const el = mount(`
@@ -366,8 +435,9 @@ function previewView(row: ExerciseRow, back: () => void) {
     }
     $('#ptime', el).textContent = s.kind === 'phase' ? Math.max(0, s.end - player.pos).toFixed(1) : '';
     $('#pbar', el).style.width = (st.p * 100).toFixed(1) + '%';
-    return { t: st.t, intensity: st.intensity, mirror: st.s.rep % 2 === 0 };
+    return { t: st.t, intensity: st.intensity, mirror: st.s.rep % 2 === 0, idle: life(player.playing, st, player.pos) };
   };
+  const life = lifeDriver(stage);
 
   player.play();
 
@@ -508,8 +578,9 @@ function workoutView(p: Program) {
     $('#trem', el).textContent = '-' + formatTime(tl.duration - player.pos);
     $('#tbar', el).style.width = ((player.pos / tl.duration) * 100).toFixed(2) + '%';
     overlay.textContent = !player.playing && s.kind !== 'done' ? (player.pos === 0 ? 'TOCCA ▶' : 'PAUSA') : '';
-    return { t: st.t, intensity: player.playing || s.kind === 'done' ? st.intensity : st.intensity * 0.6, mirror: s.rep % 2 === 0 };
+    return { t: st.t, intensity: player.playing || s.kind === 'done' ? st.intensity : st.intensity * 0.6, mirror: s.rep % 2 === 0, idle: life(player.playing, st, player.pos) };
   };
+  const life = lifeDriver(stage);
   let lastI = -1;
 
   const setPlayBtn = () => {
@@ -523,7 +594,7 @@ function workoutView(p: Program) {
     await player.toggle();
     setPlayBtn();
   };
-  player.onEnd = () => { setPlayBtn(); wake?.release(); save('fcg.done', load('fcg.done', 0) + 1); };
+  player.onEnd = () => { setPlayBtn(); wake?.release(); const n = load('fcg.done', 0) + 1; save('fcg.done', n); unlock('first'); if (n >= 10) unlock('ten'); };
 
   // se il sistema sospende l'audio (chiamata, blocco schermo iOS) mettiamo in pausa davvero
   const onCtxState = () => { if (audio.ctx.state !== 'running' && player.playing) { player.pause(); setPlayBtn(); } };

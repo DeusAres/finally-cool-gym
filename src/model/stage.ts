@@ -5,6 +5,8 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Mannequin, PAL, toon, type MuscleId } from './mannequin';
 import { BENCH_H, lerpPose, mirrorPose, type ExerciseDef } from './exercises';
 import { Gym, type EggEvent } from './gym';
+import { IDLE, idleAt } from './idle';
+import { seen, unlock } from '../achievements';
 import type { Pose } from './mannequin';
 
 const ARM_GROUPS = ['upperArmL', 'upperArmR', 'forearmL', 'forearmR', 'handL', 'handR', 'elbowL', 'elbowR'];
@@ -27,7 +29,7 @@ export class Stage {
   private intensity = 0;
   private raf = 0;
   /** Chiamata a ogni frame prima del render: deve restituire stato (t 0..1) e intensità muscolare. */
-  driver?: () => { t: number; intensity: number; mirror?: boolean };
+  driver?: () => { t: number; intensity: number; mirror?: boolean; idle?: IdleState | null };
   /** Eventi "nascosti" (tap sugli oggetti della palestra). */
   onEgg?: (e: EggEvent) => void;
   readonly gym: Gym;
@@ -43,6 +45,16 @@ export class Stage {
   private v3 = new THREE.Vector3();
   private v4 = new THREE.Vector3();
   private m4 = new THREE.Matrix4();
+  // riposo: peso della posa "libera" (0 = esercizio, 1 = riposo), stato e attrezzi posati
+  private idleW = 0;
+  private idle: IdleState | null = null;
+  private idleAnim = '';
+  private idleSpot = new THREE.Vector2();
+  private snapA: number[] = [];
+  private snapB: number[] = [];
+  private lastFrame = 0;
+  private floorDumbbells: THREE.Group;
+  private bottle: THREE.Object3D;
 
   /** pixel: dimensione di un "pixel" logico in px CSS (1 = risoluzione piena). */
   constructor(private host: HTMLElement, private pixel = 2) {
@@ -103,6 +115,16 @@ export class Stage {
       this.bands.push(b);
       this.scene.add(b);
     }
+    this.floorDumbbells = new THREE.Group();
+    for (const dz of [-0.12, 0.12]) {
+      const db = makeDumbbell();
+      db.position.set(0, 0.045, dz);
+      this.floorDumbbells.add(db);
+    }
+    this.floorDumbbells.visible = false;
+    this.bottle = makeBottle();
+    this.bottle.visible = false;
+    this.scene.add(this.floorDumbbells, this.bottle);
     this.bench = makeBench();
     this.box = makeBox();
     this.bench.visible = this.box.visible = false;
@@ -185,6 +207,9 @@ export class Stage {
     }
 
     this.placeFurniture(def);
+    // dove si mette a riposare: accanto a panca/box, altrimenti al centro
+    this.idleSpot.set(0, 0);
+    if (def.furniture) this.idleSpot.set(this.furnitureBox.max.x + 0.45, (this.furnitureBox.min.z + this.furnitureBox.max.z) / 2);
 
     if (resetView) {
       const box = new THREE.Box3();
@@ -397,21 +422,79 @@ export class Stage {
   }
 
   private frame() {
+    const now = performance.now() / 1000;
+    const dt = this.lastFrame ? Math.min(0.1, now - this.lastFrame) : 0;
+    this.lastFrame = now;
     if (this.driver) {
       const s = this.driver();
       this.t = s.t;
       this.intensity = s.intensity;
       this.mirror = !!s.mirror;
+      if (s.idle) this.idle = s.idle;
+      const target = s.idle ? 1 : 0;
+      this.idleW = THREE.MathUtils.clamp(this.idleW + Math.sign(target - this.idleW) * dt / 0.6, 0, 1);
+      if (Math.abs(target - this.idleW) < 0.02) this.idleW = target;
     }
     if (this.def) {
-      const b = this.mirror && this.def.alternate ? mirrorPose(this.def.b) : this.def.b;
-      this.solve(lerpPose(this.def.a, b, this.t), true);
-      this.placeProps();
+      const w = this.idleW * this.idleW * (3 - 2 * this.idleW);
+      if (w < 1) {
+        const b = this.mirror && this.def.alternate ? mirrorPose(this.def.b) : this.def.b;
+        this.solve(lerpPose(this.def.a, b, this.t), true);
+        this.placeProps();
+        if (w > 0) this.man.capture(this.snapA);
+      }
+      if (w > 0 && this.idle) {
+        const { pose, anim } = idleAt(this.idle.seed, this.idle.time, this.idle.celebrate);
+        this.solveIdle(pose);
+        if (anim.id !== this.idleAnim && w > 0.9) {
+          this.idleAnim = anim.id;
+          if (anim.id === 'dance') unlock('idle_dance');
+          if (anim.id === 'sit') unlock('idle_sit');
+          if (seen('fcg.idle', anim.id) >= IDLE.length) unlock('idle_all');
+        }
+        if (w < 1) { this.man.capture(this.snapB); this.man.blendCaptured(this.snapA, this.snapB, w); }
+        this.bottle.visible = !!anim.bottle && w > 0.5;
+        if (this.bottle.visible) {
+          const g = this.man.probeWorld('gripR', this.v1);
+          this.bottle.position.copy(g);
+          this.bottle.quaternion.copy(this.man.joint3('elR').getWorldQuaternion(new THREE.Quaternion()));
+        }
+      } else this.bottle.visible = false;
+      this.putDown(w > 0.5);
     }
-    this.gym.update(performance.now() / 1000, this.camera);
-    this.man.setMuscles(this.primary, this.secondary, this.intensity, performance.now() / 1000);
+    this.gym.update(now, this.camera);
+    this.man.setMuscles(this.primary, this.secondary, this.intensity * (1 - this.idleW * 0.7), now);
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Posa libera in piedi (o seduto) nel punto di riposo, appoggiata al pavimento. */
+  private solveIdle(pose: Pose) {
+    const m = this.man;
+    m.root.position.set(0, 0, 0);
+    m.applyPose(pose);
+    m.root.updateMatrixWorld(true);
+    const v = this.v2;
+    const a = m.probeWorld('heelL').add(m.probeWorld('heelR', v)).add(m.probeWorld('toeL', v)).add(m.probeWorld('toeR', v)).multiplyScalar(0.25);
+    m.root.position.set(this.idleSpot.x - a.x, 0, this.idleSpot.y - a.z);
+    m.root.updateMatrixWorld(true);
+    m.root.position.y = this.floorY - m.surfaceMinY() + (pose.liftY ?? 0) / 100;
+    m.root.updateMatrixWorld(true);
+  }
+
+  /** A riposo gli attrezzi impugnati finiscono a terra accanto ai piedi. */
+  private putDown(down: boolean) {
+    const def = this.def!;
+    const p = def.prop ?? 'none';
+    const x = this.idleSpot.x, z = this.idleSpot.y;
+    this.man.showProp(down ? 'none' : p);
+    this.floorDumbbells.visible = down && (p === 'dumbbells' || p === 'dumbbells-neutral');
+    this.floorDumbbells.position.set(x + 0.38, this.floorY, z + 0.15);
+    this.bands.forEach((b, i) => (b.visible = !down && !!def.band && i < def.band.length));
+    if (!down) return;
+    if (p === 'barbell') { this.props.barbell.position.set(x, this.floorY + 0.2, z + 0.6); this.props.barbell.quaternion.identity(); }
+    if (p === 'kettlebell' || p === 'kettlebell-goblet') { this.props.kettlebell.position.set(x + 0.4, this.floorY + 0.28, z + 0.2); this.props.kettlebell.quaternion.identity(); }
+    if (p === 'medball') this.props.medball.position.set(x + 0.4, this.floorY + 0.12, z + 0.25);
   }
 
   dispose() {
@@ -425,6 +508,37 @@ export class Stage {
 }
 
 export { PAL };
+
+export interface IdleState { seed: number; time: number; celebrate?: boolean }
+
+function makeDumbbell() {
+  const g = new THREE.Group();
+  const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.16, 8), toon(PAL.prop));
+  bar.rotation.z = Math.PI / 2;
+  g.add(bar);
+  for (const e of [-1, 1]) {
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.04, 10), toon(PAL.prop));
+    plate.rotation.z = Math.PI / 2;
+    plate.position.x = e * 0.07;
+    g.add(plate);
+  }
+  g.traverse((o) => (o.castShadow = true));
+  return g;
+}
+
+function makeBottle() {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.22, 8), toon(0x41a6f6));
+  body.position.y = 0.03;
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.024, 0.05, 6), toon(0xf4f4f4));
+  cap.position.y = -0.1;
+  const inner = new THREE.Group();
+  inner.rotation.x = BOTTLE_TILT;
+  inner.add(body, cap);
+  g.add(inner);
+  return g;
+}
+const BOTTLE_TILT = -1.9;
 
 // ------------------------------------------------------------ attrezzi
 
