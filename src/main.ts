@@ -1,0 +1,607 @@
+import '@fontsource/press-start-2p/400.css';
+import '@fontsource/vt323/400.css';
+import './style.css';
+
+import demoCsv from './demo.csv?raw';
+import { AudioEngine, Voice } from './audio';
+import { claudePrompt, COLUMNS, CSV_HEADER, EXAMPLE } from './format';
+import { EXERCISES, fallbackExercise, type ExerciseDef } from './model/exercises';
+import { MUSCLES, normalizeMuscle, type MuscleId } from './model/mannequin';
+import { Stage } from './model/stage';
+import { Player } from './player';
+import {
+  buildTimeline, formatTime, parsePhases, parseProgramCsv, PHASE_LABEL, segmentAt,
+  type ExerciseRow, type Program, type Segment, type Timeline,
+} from './program';
+
+// ------------------------------------------------------------ stato globale
+
+const app = document.getElementById('app')!;
+const audio = new AudioEngine();
+const voice = new Voice();
+
+interface Settings { sfx: boolean; voice: boolean; voicePhases: boolean }
+const settings: Settings = { sfx: true, voice: true, voicePhases: false, ...load('fcg.settings', {}) };
+const applySettings = () => {
+  audio.sfxOn = settings.sfx;
+  voice.on = settings.voice;
+  save('fcg.settings', settings);
+};
+applySettings();
+
+let programs: Program[] = load('fcg.programs', []);
+let cleanup: (() => void) | null = null;
+
+function load<T>(k: string, def: T): T {
+  try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch { return def; }
+}
+function save(k: string, v: unknown) {
+  try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage non disponibile */ }
+}
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
+function mount(html: string): HTMLElement {
+  cleanup?.();
+  cleanup = null;
+  app.innerHTML = html;
+  return app;
+}
+
+function toast(msg: string) {
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2200);
+}
+
+/** Dialog di conferma in-app (confirm() è bloccato in alcuni contesti, es. iframe sandbox). */
+function ask(msg: string, yes = 'Sì', no = 'No'): Promise<boolean> {
+  return new Promise((resolve) => {
+    const d = document.createElement('div');
+    d.className = 'modal';
+    d.innerHTML = `<div class="panel stack"><div>${esc(msg)}</div><div class="row" style="justify-content:flex-end"><button class="btn ghost" data-a="0">${esc(no)}</button><button class="btn warn" data-a="1">${esc(yes)}</button></div></div>`;
+    d.onclick = (e) => {
+      const b = (e.target as HTMLElement).closest('button');
+      if (!b && e.target !== d) return;
+      d.remove();
+      resolve(b?.dataset.a === '1');
+    };
+    document.body.appendChild(d);
+    (d.querySelector('[data-a="1"]') as HTMLElement).focus();
+  });
+}
+
+const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = app) => root.querySelector(sel) as T;
+
+// ------------------------------------------------------------ helpers esercizi
+
+function resolveExercise(row: Pick<ExerciseRow, 'exerciseId' | 'name' | 'muscles'>) {
+  const def: ExerciseDef = EXERCISES[row.exerciseId] ?? fallbackExercise(row.exerciseId, row.name);
+  let primary: MuscleId[] = def.primary, secondary: MuscleId[] = def.secondary;
+  if (row.muscles.length) {
+    primary = []; secondary = [];
+    for (const m of row.muscles) {
+      const sec = m.startsWith('~');
+      const id = normalizeMuscle(m.replace(/^~/, ''));
+      if (id) (sec ? secondary : primary).push(id);
+    }
+  }
+  return { def, primary, secondary };
+}
+
+function phaseChips(row: ExerciseRow, active = -1) {
+  return row.phases.map((p, i) =>
+    `<span class="chip ${p.type}${i === active ? ' active' : ''}">${p.type.toUpperCase()} ${p.duration}s${p.target !== (p.type === 'con' ? 1 : 0) && p.type !== 'hold' ? '@' + Math.round(p.target * 100) + '%' : ''}</span>`).join('');
+}
+
+function muscleChips(primary: MuscleId[], secondary: MuscleId[]) {
+  return primary.map((m) => `<span class="chip musc">${MUSCLES[m]}</span>`).join('') +
+    secondary.map((m) => `<span class="chip musc sec">${MUSCLES[m]}</span>`).join('');
+}
+
+function ease(p: number) { return p * p * (3 - 2 * p); }
+
+/** Stato del modello (t) e intensità muscolare per una posizione della timeline. */
+function modelState(tl: Timeline, pos: number) {
+  const i = segmentAt(tl, pos);
+  const s = tl.segments[i];
+  const dur = s.end - s.start;
+  const p = Number.isFinite(dur) && dur > 0 ? Math.min(1, (pos - s.start) / dur) : 1;
+  // nei recuperi lunghi il ritorno alla posizione iniziale avviene nel primo secondo
+  const pp = s.kind === 'phase' ? ease(p) : ease(Math.min(1, (pos - s.start) / Math.min(1, dur || 1)));
+  const t = s.t0 + (s.t1 - s.t0) * pp;
+  const intensity = s.kind === 'phase' ? (s.phase!.type === 'con' ? 1 : s.phase!.type === 'hold' ? 0.85 : 0.7) : s.kind === 'done' ? 0 : 0.25;
+  return { i, s, p, t, intensity };
+}
+
+// ------------------------------------------------------------ HOME
+
+function home() {
+  const el = mount(`
+  <div class="screen stack">
+    <div class="logo">
+      <svg class="dumbbell" viewBox="0 0 24 10" shape-rendering="crispEdges">
+        <rect x="0" y="2" width="2" height="6" fill="#b13e53"/><rect x="2" y="0" width="3" height="10" fill="#ef7d57"/>
+        <rect x="5" y="4" width="14" height="2" fill="#94b0c2"/><rect x="19" y="0" width="3" height="10" fill="#ef7d57"/>
+        <rect x="22" y="2" width="2" height="6" fill="#b13e53"/></svg>
+      <h1>FINALLY<br>COOL GYM</h1>
+      <div class="sub">conta, scandisce e ti mostra come si fa</div>
+    </div>
+
+    <div class="panel stack">
+      <h2>I TUOI PROGRAMMI</h2>
+      <div id="progs" class="stack"></div>
+      <label class="drop" id="drop">
+        <input type="file" accept=".csv,text/csv,text/plain" id="file" hidden>
+        Trascina qui un file <b>.csv</b> o tocca per sceglierlo
+      </label>
+      <div class="errors" id="errors"></div>
+      <div class="row">
+        <button class="btn" id="demo">Carica demo</button>
+        <button class="btn ghost" id="format">Formato CSV</button>
+      </div>
+    </div>
+
+    <div class="panel stack">
+      <h2>LIBRERIA</h2>
+      <div class="muted">Studia i movimenti prima di allenarti: trascina il modello per girarlo.</div>
+      <button class="btn" id="lib">Esercizi 3D</button>
+    </div>
+
+    <div class="panel stack">
+      <h2>AUDIO</h2>
+      <div class="row">
+        <button class="btn icon ${settings.sfx ? 'on' : 'ghost'}" id="s-sfx">♪ Suoni</button>
+        <button class="btn icon ${settings.voice ? 'on' : 'ghost'}" id="s-voice">Voce</button>
+        <button class="btn icon ${settings.voicePhases ? 'on' : 'ghost'}" id="s-vph">Voce fasi</button>
+        <button class="btn ghost" id="s-test">Prova</button>
+      </div>
+      ${voice.supported ? '' : '<div class="errors">Sintesi vocale non supportata da questo browser.</div>'}
+    </div>
+  </div>`);
+
+  const renderProgs = () => {
+    const box = $('#progs', el);
+    box.innerHTML = programs.length
+      ? programs.map((p, i) => {
+          const tl = buildTimeline(p);
+          const n = p.rows.filter((r) => r.kind === 'exercise').length;
+          return `<div class="prog-item"><button class="btn grow" data-open="${i}" style="text-align:left">${esc(p.name)}<br><span class="muted small" style="font-family:var(--body-font);text-transform:none">${n} esercizi · ${formatTime(tl.duration)}</span></button><button class="btn warn icon" data-del="${i}" aria-label="Elimina">✕</button></div>`;
+        }).join('')
+      : '<div class="muted">Nessun programma: carica un CSV o la demo.</div>';
+  };
+  renderProgs();
+
+  const importCsv = (text: string, source: string) => {
+    const { programs: ps, errors } = parseProgramCsv(text);
+    $('#errors', el).textContent = errors.length ? `${source}:\n` + errors.join('\n') : '';
+    if (!ps.length) { if (!errors.length) $('#errors', el).textContent = 'Nessun esercizio valido trovato.'; return; }
+    for (const p of ps) {
+      const i = programs.findIndex((q) => q.name === p.name);
+      if (i >= 0) programs[i] = p; else programs.push(p);
+    }
+    save('fcg.programs', programs);
+    renderProgs();
+    toast(`${ps.length} programm${ps.length > 1 ? 'i' : 'a'} caricat${ps.length > 1 ? 'i' : 'o'}`);
+  };
+
+  const fileInput = $<HTMLInputElement>('#file', el);
+  fileInput.onchange = async () => {
+    const f = fileInput.files?.[0];
+    if (f) importCsv(await f.text(), f.name);
+    fileInput.value = '';
+  };
+  const drop = $('#drop', el);
+  drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
+  drop.ondragleave = () => drop.classList.remove('over');
+  drop.ondrop = async (e) => {
+    e.preventDefault();
+    drop.classList.remove('over');
+    const f = e.dataTransfer?.files[0];
+    if (f) importCsv(await f.text(), f.name);
+  };
+
+  el.onclick = (e) => {
+    const t = (e.target as HTMLElement).closest('button');
+    if (!t) return;
+    if (t.dataset.open) programView(programs[+t.dataset.open]);
+    else if (t.dataset.del) {
+      const i = +t.dataset.del;
+      ask(`Eliminare "${programs[i].name}"?`, 'Elimina').then((ok) => { if (ok) { programs.splice(i, 1); save('fcg.programs', programs); renderProgs(); } });
+    } else if (t.id === 'demo') importCsv(demoCsv, 'demo');
+    else if (t.id === 'format') formatView();
+    else if (t.id === 'lib') libraryView();
+    else if (t.id === 's-sfx') { settings.sfx = !settings.sfx; applySettings(); home(); }
+    else if (t.id === 's-voice') { settings.voice = !settings.voice; applySettings(); home(); }
+    else if (t.id === 's-vph') { settings.voicePhases = !settings.voicePhases; applySettings(); home(); }
+    else if (t.id === 's-test') {
+      audio.unlock().then(() => { audio.play('go'); setTimeout(() => voice.say('Uno, due, tre. Si parte!'), 400); });
+    }
+  };
+}
+
+// ------------------------------------------------------------ PROGRAMMA
+
+function programView(p: Program) {
+  const tl = buildTimeline(p);
+  let exI = -1;
+  const rows = p.rows.map((r) => {
+    if (r.kind === 'rest') return `<div class="panel rest-card">⏸ RECUPERO ${formatTime(r.duration)} ${r.notes ? '· ' + esc(r.notes) : ''}</div>`;
+    exI++;
+    const { def, primary, secondary } = resolveExercise(r);
+    const known = !!EXERCISES[r.exerciseId];
+    const repDur = r.phases.reduce((a, b) => a + b.duration, 0);
+    return `<div class="panel ex-card">
+      <div class="stack" style="gap:6px">
+        <h3>${esc(r.name)}</h3>
+        <div class="meta">${r.sets} × ${r.reps} rip · ${repDur}s/rip · rec. serie ${r.restSets}s${r.restReps ? ` · pausa rip ${r.restReps}s` : ''} · dopo ${r.restAfter}s</div>
+        <div class="chips">${phaseChips(r)}</div>
+        <div class="chips">${muscleChips(primary, secondary)}</div>
+        ${r.notes ? `<div class="muted small">${esc(r.notes)}</div>` : ''}
+        ${known ? '' : `<div class="small" style="color:var(--c4)">"${esc(def.id)}" non è in libreria: manichino generico</div>`}
+      </div>
+      <button class="btn ghost" data-study="${exI}">Studia</button>
+    </div>`;
+  }).join('');
+
+  const el = mount(`
+  <div class="screen">
+    <div class="topbar"><button class="btn ghost icon" id="back">◀</button><h2>${esc(p.name)}</h2></div>
+    <div class="row muted" style="margin:0 4px 10px">Durata stimata <b style="color:var(--c4);margin-left:6px">${formatTime(tl.duration)}</b></div>
+    <button class="btn go big" id="start" style="width:calc(100% - 8px)">▶ INIZIA</button>
+    <div class="stack" style="margin-top:12px">${rows}</div>
+  </div>`);
+
+  el.onclick = (e) => {
+    const t = (e.target as HTMLElement).closest('button');
+    if (!t) return;
+    if (t.id === 'back') home();
+    else if (t.id === 'start') workoutView(p);
+    else if (t.dataset.study) previewView(tl.exercises[+t.dataset.study], () => programView(p));
+  };
+}
+
+// ------------------------------------------------------------ LIBRERIA
+
+function libraryView() {
+  const el = mount(`
+  <div class="screen">
+    <div class="topbar"><button class="btn ghost icon" id="back">◀</button><h2>LIBRERIA 3D</h2></div>
+    <div class="lib">${Object.values(EXERCISES).map((e) => `<button class="btn" data-ex="${e.id}">${esc(e.name)}</button>`).join('')}</div>
+    <p class="muted">L'id da usare nel CSV è quello tra parentesi nella schermata dell'esercizio.</p>
+  </div>`);
+  el.onclick = (e) => {
+    const t = (e.target as HTMLElement).closest('button');
+    if (!t) return;
+    if (t.id === 'back') home();
+    else if (t.dataset.ex) {
+      const d = EXERCISES[t.dataset.ex];
+      const row: ExerciseRow = {
+        kind: 'exercise', exerciseId: d.id, name: d.name, sets: 1, reps: 1,
+        phases: parsePhases(d.id === 'plank' ? 'hold:4' : 'con:1.5|hold:0.8|ecc:2'),
+        restReps: 0, restSets: 0, restAfter: 0, prep: 0, muscles: [], notes: '',
+      };
+      previewView(row, libraryView);
+    }
+  };
+}
+
+// ------------------------------------------------------------ STUDIO (solo modello)
+
+function stageHtml() {
+  return `<div class="stage" id="stage">
+    <div class="tools"><button class="btn ghost icon" id="reset-view" title="Ripristina vista">⟲</button></div>
+    <div class="hint">trascina per ruotare · pizzica per zoom</div>
+  </div>`;
+}
+
+function previewView(row: ExerciseRow, back: () => void) {
+  const { def, primary, secondary } = resolveExercise(row);
+  const prog: Program = { name: 'preview', rows: [{ ...row, sets: 1, reps: 1, prep: 0, restReps: 0, restSets: 0, restAfter: 0 }] };
+  const tl = buildTimeline(prog, { loop: true });
+
+  const el = mount(`
+  <div class="preview">
+    <div class="head"><button class="btn ghost icon" id="back">◀</button><div class="name">${esc(row.name)} <span class="muted small">(${esc(row.exerciseId)})</span></div></div>
+    ${stageHtml()}
+    <div class="foot">
+      <div class="phase-box" id="pbox"><div class="phase-line"><span class="phase-name" id="pname">-</span><span class="phase-time" id="ptime"></span></div><div class="bar"><i id="pbar"></i></div></div>
+      <div class="chips" id="chips">${phaseChips(row)}</div>
+      <div class="chips">${muscleChips(primary, secondary)}</div>
+      <div class="cue">${esc(row.notes || def.cue)}</div>
+      <div class="controls">
+        <button class="btn icon play" id="play">❚❚</button>
+        <button class="btn icon ${settings.sfx ? 'on' : 'ghost'}" id="sfx">♪</button>
+        <button class="btn ghost" id="slow">Lento ×0.5</button>
+      </div>
+    </div>
+  </div>`);
+
+  const stage = new Stage($('#stage', el));
+  stage.setExercise(def, primary, secondary);
+  // in anteprima niente voce, solo suoni (se attivi)
+  const prevVoice = voice.on;
+  voice.on = false;
+  let slow = false;
+  let player = new Player(tl, audio, voice, { loop: true });
+  let slowTl: Timeline | null = null;
+
+  const makePlayer = () => {
+    player.destroy();
+    const r = slow ? { ...row, phases: row.phases.map((p) => ({ ...p, duration: p.duration * 2 })) } : row;
+    slowTl = buildTimeline({ name: 'preview', rows: [{ ...r, sets: 1, reps: 1, prep: 0, restReps: 0, restSets: 0, restAfter: 0 }] }, { loop: true });
+    player = new Player(slowTl, audio, voice, { loop: true });
+    player.play();
+  };
+
+  stage.driver = () => {
+    const tlx = slowTl ?? tl;
+    const st = modelState(tlx, player.pos);
+    const s = st.s;
+    const pb = $('#pbox', el);
+    const kind = s.kind === 'phase' ? s.phase!.type : 'rest';
+    if (pb.dataset.k !== kind + s.phaseIdx) {
+      pb.dataset.k = kind + s.phaseIdx;
+      pb.className = 'phase-box ' + kind;
+      $('#pname', el).textContent = s.kind === 'phase' ? PHASE_LABEL[s.phase!.type] : '…';
+      $('#chips', el).innerHTML = phaseChips(row, s.phaseIdx);
+    }
+    $('#ptime', el).textContent = s.kind === 'phase' ? Math.max(0, s.end - player.pos).toFixed(1) : '';
+    $('#pbar', el).style.width = (st.p * 100).toFixed(1) + '%';
+    return { t: st.t, intensity: st.intensity };
+  };
+
+  player.play();
+
+  el.onclick = (e) => {
+    const t = (e.target as HTMLElement).closest('button');
+    if (!t) return;
+    if (t.id === 'back') back();
+    else if (t.id === 'play') { player.toggle(); t.textContent = player.playing ? '❚❚' : '▶'; }
+    else if (t.id === 'reset-view') stage.resetView();
+    else if (t.id === 'sfx') { settings.sfx = !settings.sfx; applySettings(); t.className = `btn icon ${settings.sfx ? 'on' : 'ghost'}`; }
+    else if (t.id === 'slow') { slow = !slow; t.className = `btn ${slow ? 'on' : 'ghost'}`; makePlayer(); $('#play', el).textContent = '❚❚'; }
+  };
+
+  cleanup = () => {
+    player.destroy();
+    stage.dispose();
+    voice.on = prevVoice;
+  };
+}
+
+// ------------------------------------------------------------ ALLENAMENTO
+
+const NUM = ['zero', 'uno', 'due', 'tre', 'quattro', 'cinque', 'sei', 'sette', 'otto', 'nove', 'dieci'];
+
+function speakFor(seg: Segment, tl: Timeline): string | null {
+  const ex = tl.exercises[seg.ex];
+  switch (seg.kind) {
+    case 'prep':
+      return `${ex.name}. ${ex.sets > 1 ? ex.sets + ' serie da ' : ''}${ex.reps > 1 ? ex.reps + ' ripetizioni' : ''}. In posizione.`;
+    case 'phase': {
+      if (seg.phaseIdx === 0) {
+        if (ex.reps === 1) return seg.set > 1 || ex.sets > 1 ? `Serie ${seg.set}` : 'Via';
+        if (seg.rep === ex.reps) return 'Ultima!';
+        return NUM[seg.rep] ?? String(seg.rep);
+      }
+      if (!settings.voicePhases) return null;
+      return { con: 'contrai', ecc: 'rilascia', hold: 'tieni' }[seg.phase!.type];
+    }
+    case 'rest-set':
+      return `Serie completata. Recupero ${Math.round(seg.end - seg.start)} secondi.`;
+    case 'rest-ex':
+      return `Esercizio completato. Recupero ${Math.round(seg.end - seg.start)} secondi. Poi: ${ex.name}.`;
+    case 'rest':
+      return `Recupero ${Math.round(seg.end - seg.start)} secondi. Poi: ${ex.name}.`;
+    case 'rest-rep':
+      return seg.end - seg.start >= 4 ? 'Pausa' : null;
+    case 'done':
+      return 'Allenamento completato. Grande!';
+  }
+}
+
+function workoutView(p: Program) {
+  const tl = buildTimeline(p);
+  const el = mount(`
+  <div class="workout">
+    ${stageHtml()}
+    <div class="hud">
+      <div class="hud-head">
+        <div class="title"><div class="px" id="exn"></div><div class="name" id="name"></div></div>
+        <button class="btn warn icon" id="quit" aria-label="Esci">✕</button>
+      </div>
+      <div class="counters">
+        <div class="counter"><div class="lbl">SERIE</div><div class="val" id="set"></div></div>
+        <div class="counter"><div class="lbl">RIPETIZIONE</div><div class="val" id="rep"></div><div class="left" id="left"></div></div>
+      </div>
+      <div class="phase-box" id="pbox">
+        <div class="phase-line"><span class="phase-name" id="pname"></span><span class="phase-time" id="ptime"></span></div>
+        <div class="bar"><i id="pbar"></i></div>
+      </div>
+      <div class="chips" id="chips"></div>
+      <div class="next-up" id="next"></div>
+      <div class="total"><span id="tel">0:00</span><div class="bar"><i id="tbar"></i></div><span id="trem"></span></div>
+      <div class="controls">
+        <button class="btn ghost icon" id="prev" aria-label="Indietro">⏮</button>
+        <button class="btn go icon play" id="play" aria-label="Play/pausa">▶</button>
+        <button class="btn ghost icon" id="nextb" aria-label="Avanti">⏭</button>
+        <button class="btn icon ${settings.sfx ? 'on' : 'ghost'}" id="sfx" aria-label="Suoni">♪</button>
+        <button class="btn icon ${settings.voice ? 'on' : 'ghost'}" id="vox" aria-label="Voce">🗣</button>
+      </div>
+    </div>
+  </div>`);
+
+  const stage = new Stage($('#stage', el));
+  const player = new Player(tl, audio, voice, { speak: speakFor });
+  let curEx = -1;
+  let wake: WakeLockSentinel | null = null;
+  const overlay = document.createElement('div');
+  overlay.className = 'overlay-label';
+  $('#stage', el).appendChild(overlay);
+
+  const requestWake = async () => {
+    try { if ('wakeLock' in navigator && !wake) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => (wake = null)); } } catch { /* non supportato o negato */ }
+  };
+  const onVis = () => { if (document.visibilityState === 'visible' && player.playing) requestWake(); };
+  document.addEventListener('visibilitychange', onVis);
+
+  const setExercise = (i: number) => {
+    if (i === curEx) return;
+    curEx = i;
+    const row = tl.exercises[i];
+    const { def, primary, secondary } = resolveExercise(row);
+    stage.setExercise(def, primary, secondary);
+    $('#exn', el).textContent = `ESERCIZIO ${i + 1}/${tl.exercises.length}`;
+    $('#name', el).textContent = row.name;
+  };
+
+  const updateStatic = (seg: Segment) => {
+    const ex = tl.exercises[seg.ex];
+    setExercise(seg.ex);
+    $('#set', el).innerHTML = `${seg.set}<small>/${ex.sets}</small>`;
+    // durante i recuperi mostra la ripetizione che sta per iniziare
+    $('#rep', el).innerHTML = `${seg.rep}<small>/${ex.reps}</small>`;
+    const after = ex.reps - seg.rep;
+    $('#left', el).textContent =
+      seg.kind === 'done' ? '' :
+      seg.kind === 'phase' ? (after > 0 ? `ne mancano ${after}` : 'ultima!') :
+      `da fare: ${after + 1}`;
+    const kind = seg.kind === 'phase' ? seg.phase!.type : seg.kind === 'prep' ? 'prep' : seg.kind === 'done' ? 'rest' : 'rest';
+    $('#pbox', el).className = 'phase-box ' + kind;
+    const arrow = seg.kind === 'phase' ? { con: ' ▲', ecc: ' ▼', hold: ' ■' }[seg.phase!.type] : '';
+    $('#pname', el).textContent = seg.label + arrow;
+    $('#chips', el).innerHTML = seg.kind === 'done' ? '' : phaseChips(ex, seg.kind === 'phase' ? seg.phaseIdx : -1);
+    const nxt = seg.kind === 'rest-ex' || seg.kind === 'rest' ? `Prossimo: ${ex.name} — ${ex.sets}×${ex.reps}` : seg.kind === 'prep' ? (ex.notes || resolveExercise(ex).def.cue) : ex.notes;
+    $('#next', el).textContent = nxt;
+    if (seg.kind === 'done') doneOverlay();
+  };
+
+  player.onSegment = (_i, seg) => updateStatic(seg);
+
+  stage.driver = () => {
+    const st = modelState(tl, player.pos);
+    if (st.i !== lastI) { lastI = st.i; updateStatic(st.s); }
+    const s = st.s;
+    const remaining = Number.isFinite(s.end) ? s.end - player.pos : 0;
+    $('#ptime', el).textContent = s.kind === 'done' ? '' : remaining >= 10 ? formatTime(remaining) : remaining.toFixed(1);
+    $('#pbar', el).style.width = (st.p * 100).toFixed(1) + '%';
+    $('#tel', el).textContent = formatTime(player.pos);
+    $('#trem', el).textContent = '-' + formatTime(tl.duration - player.pos);
+    $('#tbar', el).style.width = ((player.pos / tl.duration) * 100).toFixed(2) + '%';
+    overlay.textContent = !player.playing && s.kind !== 'done' ? (player.pos === 0 ? 'TOCCA ▶' : 'PAUSA') : '';
+    return { t: st.t, intensity: player.playing || s.kind === 'done' ? st.intensity : st.intensity * 0.6 };
+  };
+  let lastI = -1;
+
+  const setPlayBtn = () => {
+    const b = $('#play', el);
+    b.textContent = player.playing ? '❚❚' : '▶';
+    b.className = `btn icon play ${player.playing ? 'ghost' : 'go'}`;
+  };
+  const toggle = async () => {
+    if (!player.playing) { voice.unlock(); await requestWake(); }
+    else { wake?.release(); }
+    await player.toggle();
+    setPlayBtn();
+  };
+  player.onEnd = () => { setPlayBtn(); wake?.release(); };
+
+  // se il sistema sospende l'audio (chiamata, blocco schermo iOS) mettiamo in pausa davvero
+  const onCtxState = () => { if (audio.ctx.state !== 'running' && player.playing) { player.pause(); setPlayBtn(); } };
+  audio.ctx.addEventListener('statechange', onCtxState);
+
+  const onKey = (e: KeyboardEvent) => {
+    if (e.code === 'Space') { e.preventDefault(); toggle(); }
+    else if (e.code === 'ArrowRight') player.skip(1);
+    else if (e.code === 'ArrowLeft') player.skip(-1);
+  };
+  window.addEventListener('keydown', onKey);
+
+  const doneOverlay = () => {
+    $('#pname', el).textContent = 'FINITO!';
+    $('#next', el).textContent = `Tempo totale ${formatTime(tl.duration)} · ${tl.exercises.length} esercizi`;
+    $('#left', el).textContent = '';
+  };
+
+  el.onclick = (e) => {
+    const t = (e.target as HTMLElement).closest('button');
+    if (!t) return;
+    if (t.id === 'play') toggle();
+    else if (t.id === 'prev') player.skip(-1);
+    else if (t.id === 'nextb') player.skip(1);
+    else if (t.id === 'reset-view') stage.resetView();
+    else if (t.id === 'sfx') { settings.sfx = !settings.sfx; applySettings(); t.className = `btn icon ${settings.sfx ? 'on' : 'ghost'}`; }
+    else if (t.id === 'vox') { settings.voice = !settings.voice; applySettings(); t.className = `btn icon ${settings.voice ? 'on' : 'ghost'}`; if (!settings.voice) voice.pause(); }
+    else if (t.id === 'quit') {
+      if (player.pos <= 0 || player.pos >= tl.duration) return programView(p);
+      const was = player.playing;
+      if (was) { player.pause(); setPlayBtn(); }
+      ask('Uscire dall\'allenamento?', 'Esci', 'Continua').then((ok) => {
+        if (ok) programView(p);
+        else if (was) toggle();
+      });
+    }
+  };
+
+  updateStatic(tl.segments[0]);
+  setPlayBtn();
+
+  cleanup = () => {
+    player.destroy();
+    stage.dispose();
+    wake?.release();
+    document.removeEventListener('visibilitychange', onVis);
+    window.removeEventListener('keydown', onKey);
+    audio.ctx.removeEventListener('statechange', onCtxState);
+  };
+}
+
+// ------------------------------------------------------------ FORMATO
+
+function formatView() {
+  const prompt = claudePrompt();
+  const el = mount(`
+  <div class="screen">
+    <div class="topbar"><button class="btn ghost icon" id="back">◀</button><h2>FORMATO CSV</h2></div>
+    <div class="panel stack">
+      <div>Una riga per esercizio. Separatore <code>,</code> o <code>;</code>. Righe che iniziano con <code>#</code> sono commenti.</div>
+      <table class="spec"><tr><th>COLONNA</th><th>SIGNIFICATO</th><th>DEFAULT</th></tr>
+      ${COLUMNS.map(([c, d, def]) => `<tr><td><code>${c}</code></td><td>${esc(d)}</td><td class="muted">${esc(def)}</td></tr>`).join('')}
+      </table>
+      <h3>ESEMPIO</h3>
+      <pre class="code">${esc(EXAMPLE)}</pre>
+      <h3>ID ESERCIZI 3D</h3>
+      <div class="chips">${Object.keys(EXERCISES).map((k) => `<span class="chip">${k}</span>`).join('')}</div>
+      <h3>ID MUSCOLI</h3>
+      <div class="chips">${Object.keys(MUSCLES).map((k) => `<span class="chip">${k}</span>`).join('')}</div>
+      <div class="row">
+        <button class="btn go" id="copy">Copia prompt per Claude</button>
+        <button class="btn" id="tpl">Scarica template</button>
+        <button class="btn ghost" id="dl-demo">Scarica demo</button>
+      </div>
+      <pre class="code" style="white-space:pre-wrap">${esc(prompt)}</pre>
+    </div>
+  </div>`);
+  const download = (name: string, text: string) => {
+    navigator.clipboard?.writeText(text).then(() => toast('Copiato negli appunti'), () => {});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  el.onclick = async (e) => {
+    const t = (e.target as HTMLElement).closest('button');
+    if (!t) return;
+    if (t.id === 'back') home();
+    else if (t.id === 'copy') {
+      try { await navigator.clipboard.writeText(prompt); toast('Prompt copiato!'); } catch { toast('Copia non riuscita: seleziona il testo qui sotto'); }
+    } else if (t.id === 'tpl') download('programma.csv', CSV_HEADER + '\n');
+    else if (t.id === 'dl-demo') download('demo.csv', demoCsv);
+  };
+}
+
+home();

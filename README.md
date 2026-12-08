@@ -1,0 +1,46 @@
+# Finally Cool Gym
+
+Web app 100% client-side che scandisce gli esercizi: conta serie e ripetizioni, guida ogni fase
+(concentrica / isometrica / eccentrica) con suoni chiptune e voce, e mostra un manichino 3D pixel art
+con i muscoli coinvolti evidenziati. Nessun server: i programmi arrivano da file CSV.
+
+## Funzioni
+
+- **Timer, suoni, voce e modello 3D sincronizzati** su un unico orologio (`AudioContext`), con pausa/ripresa e salto ±ripetizione
+- **Modello 3D ruotabile** (trascina / pizzica), rendering a bassa risoluzione per l'effetto pixel art
+- **Modalità studio**: solo modello in loop, con velocità ×0.5, per imparare il movimento prima di iniziare
+- **Import CSV** (anche più programmi per file), salvataggio in locale, recuperi tra ripetizioni/serie/esercizi
+- **Voce** con la sintesi vocale del sistema (italiano), **suoni** generati con Web Audio
+- **Schermo sempre acceso** (Wake Lock) durante l'allenamento, layout verticale e orizzontale
+- **PWA** installabile e offline
+
+Formato del CSV: [FORMAT.md](FORMAT.md).
+
+## Sviluppo
+
+```bash
+npm install
+npm run dev           # server di sviluppo (--host per provarlo dal telefono in LAN)
+npm run build         # PWA in dist/
+npm run build:single  # un unico dist-single/index.html apribile anche con doppio click (senza offline/installazione)
+```
+
+Il deploy su GitHub Pages è automatico a ogni push su `main` (`.github/workflows/pages.yml`):
+in *Settings → Pages* impostare **Source: GitHub Actions**.
+
+## Struttura
+
+| File | Ruolo |
+|---|---|
+| `src/program.ts` | parser CSV, modello dati, costruzione della timeline |
+| `src/player.ts` | orologio, pausa/seek, programmazione dei cue sonori |
+| `src/audio.ts` | suoni chiptune (Web Audio) e voce (`speechSynthesis`) |
+| `src/model/mannequin.ts` | manichino procedurale, muscoli, IK delle braccia |
+| `src/model/exercises.ts` | libreria esercizi: posa A (allungato) e B (contratto) |
+| `src/model/stage.ts` | scena three.js, camera orbitale, ancoraggio a terra |
+| `src/main.ts` | schermate e UI |
+
+### Aggiungere un esercizio
+
+In `src/model/exercises.ts` definire due pose (`a` = allungato, `b` = contratto) con gli angoli delle articolazioni
+in gradi, il punto di ancoraggio a terra e i muscoli primari/secondari. Le fasi del CSV interpolano fra le due pose.
