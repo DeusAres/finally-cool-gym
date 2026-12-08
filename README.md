@@ -25,8 +25,8 @@ npm run build         # PWA in dist/
 npm run build:single  # un unico dist-single/index.html apribile anche con doppio click (senza offline/installazione)
 ```
 
-Il deploy su GitHub Pages è automatico a ogni push su `main` (`.github/workflows/pages.yml`):
-in *Settings → Pages* impostare **Source: GitHub Actions**.
+Il deploy è automatico a ogni push su `main`: il workflow compila e pubblica `dist/` sul branch `gh-pages`
+(in *Settings → Pages*: **Deploy from a branch → `gh-pages` / root**). Il repo usa hash SHA-256, per questo niente `actions/checkout`.
 
 ## Struttura
 
