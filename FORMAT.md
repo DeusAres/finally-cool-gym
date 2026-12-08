@@ -40,12 +40,14 @@ La ripetizione parte dalla posizione allungata se il primo movimento è `con`, d
 
 | Categoria | Id |
 |---|---|
-| Gambe | `squat`, `sumo_squat`, `lunge`, `deadlift`, `glute_bridge`, `calf_raise` |
-| Spinta | `pushup`, `knee_pushup`, `shoulder_press`, `triceps_ext` |
-| Tirata | `pullup`, `bent_row`, `reverse_fly` |
-| Braccia e spalle | `curl`, `lateral_raise`, `front_raise` |
+| Gambe | `squat`, `sumo_squat`, `lunge`, `deadlift`, `glute_bridge`, `calf_raise`, `kb_swing`, `goblet_squat`, `back_squat`, `step_up`, `bulgarian_squat`, `hip_thrust` |
+| Spinta | `pushup`, `knee_pushup`, `shoulder_press`, `triceps_ext`, `bench_press`, `incline_pushup`, `bench_dip` |
+| Tirata | `pullup`, `bent_row`, `reverse_fly`, `band_pull_apart`, `band_row` |
+| Braccia e spalle | `curl`, `lateral_raise`, `front_raise`, `barbell_curl`, `band_curl` |
 | Core | `plank`, `side_plank`, `crunch`, `leg_raise`, `dead_bug`, `bird_dog`, `superman` |
-| Cardio | `jumping_jack`, `mountain_climber` |
+| Cardio | `jumping_jack`, `mountain_climber`, `medball_slam` |
+
+Attrezzi mostrati nel modello 3D: manubri, kettlebell, bilanciere, elastico, palla medica, panca, box, sbarra, tappetino.
 
 `lunge` lavora la gamba sinistra avanti. `dead_bug`, `bird_dog` e `mountain_climber` alternano automaticamente
 destra/sinistra a ogni ripetizione: per 10 per lato usa `reps` = 20.

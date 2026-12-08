@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Mannequin, PAL, toon, type MuscleId } from './mannequin';
-import { lerpPose, mirrorPose, type ExerciseDef } from './exercises';
+import { BENCH_H, lerpPose, mirrorPose, type ExerciseDef } from './exercises';
+import { Gym, type EggEvent } from './gym';
 import type { Pose } from './mannequin';
 
 const ARM_GROUPS = ['upperArmL', 'upperArmR', 'forearmL', 'forearmR', 'handL', 'handR', 'elbowL', 'elbowR'];
@@ -27,6 +28,21 @@ export class Stage {
   private raf = 0;
   /** Chiamata a ogni frame prima del render: deve restituire stato (t 0..1) e intensità muscolare. */
   driver?: () => { t: number; intensity: number; mirror?: boolean };
+  /** Eventi "nascosti" (tap sugli oggetti della palestra). */
+  onEgg?: (e: EggEvent) => void;
+  readonly gym: Gym;
+  private props: Record<'barbell' | 'kettlebell' | 'medball', THREE.Object3D>;
+  private bands: THREE.Mesh[] = [];
+  private bench: THREE.Group;
+  private box: THREE.Group;
+  private furnitureBox = new THREE.Box3();
+  private supportY = 0;
+  private headTaps: number[] = [];
+  private v1 = new THREE.Vector3();
+  private v2 = new THREE.Vector3();
+  private v3 = new THREE.Vector3();
+  private v4 = new THREE.Vector3();
+  private m4 = new THREE.Matrix4();
 
   /** pixel: dimensione di un "pixel" logico in px CSS (1 = risoluzione piena). */
   constructor(private host: HTMLElement, private pixel = 2) {
@@ -38,40 +54,21 @@ export class Stage {
     cv.className = 'stage-canvas';
     host.appendChild(cv);
 
-    this.scene.background = new THREE.Color(0x29366f);
-    this.scene.fog = new THREE.Fog(0x29366f, 6, 14);
-
     this.scene.add(new THREE.HemisphereLight(0xf4f4f4, 0x333c57, 1.1));
     const sun = new THREE.DirectionalLight(0xffffff, 2.2);
     sun.position.set(2.5, 5, 3);
     sun.castShadow = true;
     sun.shadow.mapSize.set(512, 512);
     const sc = sun.shadow.camera;
-    sc.left = sc.bottom = -2; sc.right = sc.top = 2; sc.near = 0.5; sc.far = 12;
+    sc.left = sc.bottom = -2.2; sc.right = sc.top = 2.2; sc.near = 0.5; sc.far = 12;
     this.scene.add(sun);
     // controluce fredda: stacca la silhouette dallo sfondo
     const rim = new THREE.DirectionalLight(0x73eff7, 0.9);
     rim.position.set(-3, 2.5, -4);
     this.scene.add(rim);
 
-    // pavimento a scacchi (texture "nearest" = pixel netti)
-    const c = document.createElement('canvas');
-    c.width = c.height = 8;
-    const g = c.getContext('2d')!;
-    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
-      g.fillStyle = (x + y) % 2 ? '#3b5dc9' : '#41a6f6';
-      g.fillRect(x, y, 1, 1);
-    }
-    const tex = new THREE.CanvasTexture(c);
-    tex.magFilter = THREE.NearestFilter;
-    tex.minFilter = THREE.NearestFilter;
-    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(2, 2);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(4, 24), new THREE.MeshToonMaterial({ map: tex }));
-    floor.rotation.x = -Math.PI / 2;
-    floor.receiveShadow = true;
-    this.scene.add(floor);
+    // palestra open space (pavimento, arredi, luci, sorprese)
+    this.gym = new Gym(this.scene, this.man, (e) => this.onEgg?.(e));
 
     // tappetino per esercizi a terra
     this.mat = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.02, 1.9), toon(0x38b764));
@@ -96,6 +93,23 @@ export class Stage {
     this.bar.visible = false;
     this.scene.add(this.bar);
 
+    this.props = { barbell: makeBarbell(), kettlebell: makeKettlebell(), medball: makeMedball() };
+    for (const o of Object.values(this.props)) { o.visible = false; this.scene.add(o); }
+    const bandMat = toon(0xb13e53);
+    for (let i = 0; i < 2; i++) {
+      const b = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 6), bandMat);
+      b.castShadow = true;
+      b.visible = false;
+      this.bands.push(b);
+      this.scene.add(b);
+    }
+    this.bench = makeBench();
+    this.box = makeBox();
+    this.bench.visible = this.box.visible = false;
+    this.scene.add(this.bench, this.box);
+
+    this.setupTaps(cv);
+
     this.scene.add(this.man.root);
 
     this.controls = new OrbitControls(this.camera, cv);
@@ -103,7 +117,7 @@ export class Stage {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.12;
     this.controls.minDistance = 1.6;
-    this.controls.maxDistance = 9;
+    this.controls.maxDistance = 9.5;
     this.controls.maxPolarAngle = Math.PI * 0.495;
 
     this.ro = new ResizeObserver(() => this.resize());
@@ -129,6 +143,8 @@ export class Stage {
     this.primary = new Set(primary);
     this.secondary = new Set(secondary);
     this.man.showProp(def.prop ?? 'none');
+    for (const [k, o] of Object.entries(this.props)) o.visible = def.prop === k || (k === 'kettlebell' && def.prop === 'kettlebell-goblet');
+    this.bands.forEach((b, i) => (b.visible = !!def.band && i < def.band.length));
     this.mat.visible = !!def.mat;
     this.bar.visible = !!def.hang;
     if (def.hang) {
@@ -140,7 +156,17 @@ export class Stage {
     this.floorY = def.mat ? 0.02 : 0;
     this.contactA = def.contacts ? new Set(def.contacts[0]) : null;
     this.contactB = def.contacts ? new Set(def.contacts[1]) : null;
-    this.exclude = def.plantHands || def.hang ? new Set(ARM_GROUPS) : null;
+    this.exclude = def.plantHands || def.hang || def.grip ? new Set(ARM_GROUPS) : null;
+    this.supportY = 0;
+    if (def.support?.y === 'auto') {
+      // altezza del box: dove sta il piede d'appoggio nella posa A con il resto del corpo a terra
+      const sup = def.support;
+      def.support = undefined;
+      this.anchorTarget.set(0, 0, 0);
+      this.solve(def.a, false);
+      this.supportY = this.man.surfaceMinY(new Set(sup.groups)) - this.floorY;
+      def.support = sup;
+    } else if (def.support) this.supportY = def.support.y;
 
     // 1) centro orizzontale: l'ancora resta ferma, il corpo (posa intermedia) è centrato sull'origine
     this.anchorTarget.set(0, 0, 0);
@@ -153,15 +179,18 @@ export class Stage {
       this.solve(def.b, false);
       for (const side of ['L', 'R'] as const) {
         const h = this.man.probeWorld('hand' + side);
-        this.handTarget[side].set(h.x, def.hang ? def.hang.bar : this.floorY + 0.03, h.z);
+        this.handTarget[side].set(h.x, def.hang ? def.hang.bar : (def.handsY ?? this.floorY) + 0.03, h.z);
       }
       if (def.hang) for (const side of ['L', 'R'] as const) this.handTarget[side].set((side === 'L' ? 1 : -1) * 0.28, def.hang.bar - 0.01, 0.02);
     }
 
+    this.placeFurniture(def);
+
     if (resetView) {
       const box = new THREE.Box3();
+      if (this.bench.visible || this.box.visible) box.copy(this.furnitureBox);
       for (const t of [0, 0.5, 1]) {
-        this.solve(lerpPose(def.a, def.b, t), true);
+        this.solve(lerpPose(def.a, def.b, t), true, t);
         box.union(this.man.surfaceBox());
       }
       const size = box.getSize(new THREE.Vector3());
@@ -209,7 +238,7 @@ export class Stage {
    * entrambi, (2) tiene ferma l'ancora in orizzontale, (3) porta il punto più basso sul pavimento,
    * (4) IK delle mani (a terra o sulla sbarra).
    */
-  private solve(pose: Pose, ik: boolean) {
+  private solve(pose: Pose, ik: boolean, t = this.t) {
     const m = this.man;
     const def = this.def!;
     m.root.position.set(0, 0, 0);
@@ -222,7 +251,8 @@ export class Stage {
       const f = (d: number) => {
         m.pelvis.rotation[axis] = base + d;
         m.root.updateMatrixWorld(true);
-        return m.surfaceMinY(this.contactA) - m.surfaceMinY(this.contactB);
+        const [ya, yb] = def.contactY ?? [0, 0];
+        return m.surfaceMinY(this.contactA) - ya - (m.surfaceMinY(this.contactB) - yb);
       };
       // secante su un piccolo intervallo di inclinazione
       let d0 = 0, f0 = f(0), d1 = 0.04, f1 = f(d1);
@@ -240,11 +270,35 @@ export class Stage {
     m.root.position.set(this.anchorTarget.x - a.x, 0, this.anchorTarget.z - a.z);
     if (def.hang) {
       m.root.position.y = (pose.liftY ?? 0) / 100;
+    } else if (def.support) {
+      m.root.updateMatrixWorld(true);
+      m.root.position.y = this.floorY + this.supportY - m.surfaceMinY(new Set(def.support.groups));
+    } else if (def.contactY && this.contactA) {
+      m.root.updateMatrixWorld(true);
+      m.root.position.y = def.contactY[0] - m.surfaceMinY(this.contactA);
     } else {
       m.root.updateMatrixWorld(true);
       m.root.position.y = this.floorY - m.surfaceMinY(null, this.exclude);
     }
     m.root.updateMatrixWorld(true);
+
+    if (ik && def.grip) {
+      const g = def.grip;
+      const frame = g.frame === 'chest' ? m.joint3('chest') : m.pelvis;
+      for (const side of ['L', 'R'] as const) {
+        const sx = side === 'L' ? 1 : -1;
+        const p = this.v1.set(g.a[0] + (g.b[0] - g.a[0]) * t, g.a[1] + (g.b[1] - g.a[1]) * t, g.a[2] + (g.b[2] - g.a[2]) * t);
+        p.x *= sx;
+        frame.localToWorld(p);
+        const pole = this.v2.set(sx * g.pole[0], g.pole[1], g.pole[2]);
+        if (g.frame === 'pelvis') {
+          // il pole è nel frame del torace: lo riporto da quello del bacino
+          const q = m.pelvis.getWorldQuaternion(new THREE.Quaternion());
+          pole.applyQuaternion(q).applyQuaternion(m.joint3('chest').getWorldQuaternion(new THREE.Quaternion()).invert());
+        }
+        m.solveArmIK(side, p.clone(), pole.clone(), true);
+      }
+    }
 
     if (ik && (def.plantHands || def.hang)) {
       const pole = def.plantHands ?? def.hang!.pole;
@@ -252,6 +306,90 @@ export class Stage {
         m.solveArmIK(side, this.handTarget[side], new THREE.Vector3(side === 'L' ? pole[0] : -pole[0], pole[1], pole[2]));
       }
     }
+  }
+
+  /** Bilanciere, kettlebell, palla e elastici seguono le mani. */
+  private placeProps() {
+    const def = this.def!;
+    const m = this.man;
+    if (!def.prop && !def.band) return;
+    const gl = m.probeWorld('gripL', this.v1), gr = m.probeWorld('gripR', this.v2);
+    const c = this.v3.copy(gl).add(gr).multiplyScalar(0.5);
+    const axis = this.v4.copy(gl).sub(gr).normalize();
+    if (def.prop === 'barbell') {
+      const o = this.props.barbell;
+      o.position.copy(c);
+      const y = new THREE.Vector3(0, 1, 0);
+      y.addScaledVector(axis, -y.dot(axis)).normalize();
+      o.quaternion.setFromRotationMatrix(this.m4.makeBasis(axis, y, new THREE.Vector3().crossVectors(axis, y)));
+    } else if (def.prop === 'kettlebell' || def.prop === 'kettlebell-goblet') {
+      const o = this.props.kettlebell;
+      o.position.copy(c);
+      let down: THREE.Vector3;
+      if (def.prop === 'kettlebell') {
+        // nello swing la campana prosegue la linea delle braccia
+        const sh = m.probeWorld('shL').add(m.probeWorld('shR')).multiplyScalar(0.5);
+        down = c.clone().sub(sh).normalize();
+      } else down = new THREE.Vector3(0, -1, 0);
+      const y = down.negate();
+      const x = axis.clone().addScaledVector(y, -axis.dot(y)).normalize();
+      o.quaternion.setFromRotationMatrix(this.m4.makeBasis(x, y, new THREE.Vector3().crossVectors(x, y)));
+    } else if (def.prop === 'medball') {
+      this.props.medball.position.copy(c);
+    }
+    if (def.band) {
+      def.band.forEach(([pa, pb], i) => {
+        const a = m.probeWorld(pa), b = m.probeWorld(pb);
+        const d = b.clone().sub(a);
+        const len = Math.max(0.01, d.length());
+        const band = this.bands[i];
+        band.position.copy(a).addScaledVector(d, 0.5);
+        band.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+        const r = THREE.MathUtils.clamp(0.011 * Math.sqrt(0.45 / len), 0.005, 0.014);
+        band.scale.set(r, len, r * 0.6);
+      });
+    }
+  }
+
+  private placeFurniture(def: ExerciseDef) {
+    this.bench.visible = this.box.visible = false;
+    const f = def.furniture;
+    if (!f) return;
+    const pose = f.pose === 'a' ? def.a : f.pose === 'b' ? def.b : lerpPose(def.a, def.b, 0.5);
+    this.solve(pose, true, f.pose === 'a' ? 0 : f.pose === 'b' ? 1 : 0.5);
+    const c = new THREE.Vector3();
+    for (const p of f.at) c.add(p === 'handL' || p === 'handR' ? this.handTarget[p.slice(-1) as 'L' | 'R'] : this.man.probeWorld(p));
+    c.multiplyScalar(1 / f.at.length);
+    const o = f.kind === 'bench' ? this.bench : this.box;
+    o.visible = true;
+    o.position.set(c.x + (f.dx ?? 0), this.floorY, c.z + (f.dz ?? 0));
+    o.rotation.y = f.across ? Math.PI / 2 : 0;
+    if (f.kind === 'box') o.scale.y = Math.max(0.05, this.supportY);
+    o.updateMatrixWorld(true);
+    this.furnitureBox.setFromObject(o);
+  }
+
+  /** Tap (non trascinamento) sugli oggetti: raycast verso la palestra e il manichino. */
+  private setupTaps(cv: HTMLCanvasElement) {
+    let x0 = 0, y0 = 0, t0 = 0;
+    const ray = new THREE.Raycaster();
+    cv.addEventListener('pointerdown', (e) => { x0 = e.clientX; y0 = e.clientY; t0 = performance.now(); });
+    cv.addEventListener('pointerup', (e) => {
+      if (Math.hypot(e.clientX - x0, e.clientY - y0) > 8 || performance.now() - t0 > 400) return;
+      const r = cv.getBoundingClientRect();
+      ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), this.camera);
+      const shown = (o: THREE.Object3D) => { for (let p: THREE.Object3D | null = o; p; p = p.parent) if (!p.visible) return false; return true; };
+      const hit = ray.intersectObjects(this.scene.children, true).find((h) => shown(h.object));
+      if (!hit) return;
+      if (this.man.owns(hit.object)) {
+        const now = performance.now();
+        this.headTaps = this.headTaps.filter((t) => now - t < 2500);
+        this.headTaps.push(now);
+        if (this.headTaps.length >= 7) { this.headTaps = []; this.gym.toggleGold(); }
+        return;
+      }
+      this.gym.tap(hit.object, hit.point);
+    });
   }
 
   resetView() {
@@ -268,7 +406,9 @@ export class Stage {
     if (this.def) {
       const b = this.mirror && this.def.alternate ? mirrorPose(this.def.b) : this.def.b;
       this.solve(lerpPose(this.def.a, b, this.t), true);
+      this.placeProps();
     }
+    this.gym.update(performance.now() / 1000, this.camera);
     this.man.setMuscles(this.primary, this.secondary, this.intensity, performance.now() / 1000);
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
@@ -276,6 +416,7 @@ export class Stage {
 
   dispose() {
     cancelAnimationFrame(this.raf);
+    this.gym.dispose();
     this.ro.disconnect();
     this.controls.dispose();
     this.renderer.dispose();
@@ -284,3 +425,85 @@ export class Stage {
 }
 
 export { PAL };
+
+// ------------------------------------------------------------ attrezzi
+
+function makeBarbell() {
+  const g = new THREE.Group();
+  const steel = toon(0x94b0c2);
+  const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 1.5, 8), steel);
+  bar.rotation.z = Math.PI / 2;
+  g.add(bar);
+  for (const e of [-1, 1]) {
+    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.34, 8), steel);
+    sleeve.rotation.z = Math.PI / 2;
+    sleeve.position.x = e * 0.72;
+    g.add(sleeve);
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.05, 16), toon(0xb13e53));
+    plate.rotation.z = Math.PI / 2;
+    plate.position.x = e * 0.6;
+    const p2 = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.035, 14), toon(0x333c57));
+    p2.rotation.z = Math.PI / 2;
+    p2.position.x = e * 0.645;
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.03, 8), toon(0xffcd75));
+    collar.rotation.z = Math.PI / 2;
+    collar.position.x = e * 0.68;
+    g.add(plate, p2, collar);
+  }
+  g.traverse((o) => (o.castShadow = true));
+  return g;
+}
+
+function makeKettlebell() {
+  const g = new THREE.Group();
+  const iron = toon(0x333c57);
+  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.013, 6, 14), iron);
+  handle.position.y = -0.055;
+  const bell = new THREE.Mesh(new THREE.SphereGeometry(0.1, 14, 10), iron);
+  bell.scale.y = 0.92;
+  bell.position.y = -0.18;
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.096, 0.096, 0.03, 14), toon(0xef7d57));
+  band.position.y = -0.15;
+  g.add(handle, bell, band);
+  g.traverse((o) => (o.castShadow = true));
+  return g;
+}
+
+function makeMedball() {
+  const g = new THREE.Group();
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 10), toon(0x5d275d));
+  const seam = new THREE.Mesh(new THREE.TorusGeometry(0.121, 0.008, 4, 18), toon(0xffcd75));
+  g.add(ball, seam);
+  g.traverse((o) => (o.castShadow = true));
+  return g;
+}
+
+function makeBench() {
+  const g = new THREE.Group();
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.08, 1.2), toon(0xb13e53));
+  pad.position.y = BENCH_H - 0.04;
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 1.05), toon(0x333c57));
+  frame.position.y = BENCH_H - 0.105;
+  g.add(pad, frame);
+  for (const z of [-0.45, 0.45]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, BENCH_H - 0.12, 0.06), toon(0x333c57));
+    leg.position.set(0, (BENCH_H - 0.12) / 2, z);
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.04, 0.07), toon(0x333c57));
+    foot.position.set(0, 0.02, z);
+    g.add(leg, foot);
+  }
+  g.traverse((o) => { o.castShadow = true; o.receiveShadow = true; });
+  return g;
+}
+
+/** Box pliometrico di altezza 1 (scalato in y). */
+function makeBox() {
+  const g = new THREE.Group();
+  const wood = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1, 0.42), toon(0xc28a52));
+  wood.position.y = 0.5;
+  const top = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.02, 0.44), toon(0x5d275d));
+  top.position.y = 0.99;
+  g.add(wood, top);
+  g.traverse((o) => { o.castShadow = true; o.receiveShadow = true; });
+  return g;
+}

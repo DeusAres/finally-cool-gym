@@ -52,7 +52,7 @@ id,name,category,primary,secondary,equipment,alternate,start_position,end_positi
   - id: nuovo, in snake_case inglese (es. hip_thrust)
   - category: una tra Gambe, Spinta, Tirata, Braccia e spalle, Core, Cardio
   - primary / secondary: id muscoli validi separati da ;
-  - equipment: none, dumbbells, bar, mat o altro attrezzo da descrivere
+  - equipment: none, dumbbells, kettlebell, barbell, band (elastico), medball, bench (panca), box, bar (sbarra), mat o altro attrezzo da descrivere
   - alternate: yes se si alterna destra/sinistra a ogni ripetizione, altrimenti no
   - start_position: posizione di partenza con il muscolo ALLUNGATO (orientamento del corpo: in piedi / prono / supino / su un fianco / in sospensione; angoli approssimativi di spalle, gomiti, anche, ginocchia, busto; quali parti toccano terra)
   - end_position: posizione con il muscolo CONTRATTO, descritta allo stesso modo

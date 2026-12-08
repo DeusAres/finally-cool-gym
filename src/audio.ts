@@ -1,6 +1,7 @@
 // Suoni chiptune generati con Web Audio (nessun file audio) + voce di sistema.
 
-export type Sfx = 'tick' | 'go' | 'con' | 'ecc' | 'hold' | 'rest' | 'set' | 'done';
+export type Sfx = 'tick' | 'go' | 'con' | 'ecc' | 'hold' | 'rest' | 'set' | 'done'
+  | 'squeak' | 'meow' | 'purr' | 'thud' | 'coin' | 'glug' | 'swish' | 'ding' | 'power' | 'disco' | 'buzz' | 'blip' | 'coo' | 'rawr' | 'ufo';
 
 type Note = [freq: number, at: number, dur: number, wave?: OscillatorType, vol?: number];
 
@@ -24,6 +25,25 @@ const SFX: Record<Sfx, Note[]> = {
     [N('G#4'), 0.75, 0.3], [N('A#4'), 1.1, 0.3], [N('C5'), 1.45, 0.15], [N('A#4'), 1.62, 0.1], [N('C5'), 1.75, 0.6],
     [N('C3'), 0, 0.4, 'triangle', 1.2], [N('G#2'), 0.75, 0.3, 'triangle', 1.2], [N('A#2'), 1.1, 0.3, 'triangle', 1.2], [N('C3'), 1.45, 0.9, 'triangle', 1.2],
   ],
+  // effetti della palestra
+  squeak: [[N('C7'), 0, 0.04, 'square', 0.4], [N('E7'), 0.04, 0.05, 'square', 0.4], [N('C7'), 0.09, 0.04, 'square', 0.3]],
+  meow: [[N('E5'), 0, 0.06, 'triangle', 0.9], [N('G5'), 0.06, 0.1, 'triangle', 0.9], [N('D5'), 0.16, 0.18, 'triangle', 0.8]],
+  purr: Array.from({ length: 10 }, (_, i) => [N('C2') + (i % 2) * 6, i * 0.07, 0.06, 'sawtooth', 0.5] as Note),
+  thud: [[N('C2'), 0, 0.12, 'triangle', 1.4], [N('G1'), 0.04, 0.15, 'triangle', 1.2]],
+  coin: [[N('B5'), 0, 0.07], [N('E6'), 0.07, 0.3]],
+  glug: [[N('G3'), 0, 0.06, 'triangle', 1], [N('C4'), 0.09, 0.06, 'triangle', 1], [N('E4'), 0.18, 0.06, 'triangle', 1], [N('A4'), 0.27, 0.1, 'triangle', 1]],
+  swish: [[N('C6'), 0, 0.03, 'sawtooth', 0.25], [N('G5'), 0.03, 0.03, 'sawtooth', 0.25], [N('C5'), 0.06, 0.05, 'sawtooth', 0.2]],
+  ding: [[N('A6'), 0, 0.5, 'triangle', 0.9], [N('E7'), 0.005, 0.35, 'sine', 0.4]],
+  power: [[N('C5'), 0, 0.06], [N('E5'), 0.06, 0.06], [N('G5'), 0.12, 0.06], [N('C6'), 0.18, 0.06], [N('E6'), 0.24, 0.06], [N('G6'), 0.3, 0.06], [N('C7'), 0.36, 0.3]],
+  disco: [
+    [N('C3'), 0, 0.12, 'triangle', 1.2], [N('C4'), 0.25, 0.12, 'triangle', 1.2], [N('C3'), 0.5, 0.12, 'triangle', 1.2], [N('C4'), 0.75, 0.12, 'triangle', 1.2],
+    [N('E5'), 0.12, 0.1], [N('G5'), 0.37, 0.1], [N('A5'), 0.62, 0.1], [N('G5'), 0.87, 0.2],
+  ],
+  buzz: [[N('A2'), 0, 0.25, 'sawtooth', 0.35]],
+  blip: [[N('A5'), 0, 0.05, 'square', 0.4]],
+  coo: [[N('E4'), 0, 0.12, 'sine', 1], [N('C4'), 0.14, 0.18, 'sine', 1]],
+  rawr: [[N('A2'), 0, 0.1, 'sawtooth', 0.5], [N('F2'), 0.1, 0.12, 'sawtooth', 0.5], [N('D2'), 0.22, 0.2, 'sawtooth', 0.5]],
+  ufo: Array.from({ length: 16 }, (_, i) => [N('C5') * Math.pow(2, Math.sin(i * 0.9) * 0.5), i * 0.06, 0.06, 'sine', 0.8] as Note),
 };
 
 export class AudioEngine {

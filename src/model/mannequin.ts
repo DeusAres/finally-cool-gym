@@ -13,7 +13,8 @@ export type PoseKey =
   | 'shTwistL' | 'shTwistR' | 'liftY';
 
 export type Pose = Partial<Record<PoseKey, number>>;
-export type Prop = 'none' | 'dumbbells' | 'dumbbells-neutral';
+/** Attrezzo impugnato: i manubri sono attaccati agli avambracci, gli altri li posiziona lo Stage tra le mani. */
+export type Prop = 'none' | 'dumbbells' | 'dumbbells-neutral' | 'kettlebell' | 'kettlebell-goblet' | 'barbell' | 'medball';
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 export const MUSCLES = {
@@ -146,6 +147,7 @@ export class Mannequin {
   private paintedParts: Painted[] = [];
   private skinMat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: GRAD });
   private paintKey = '';
+  private gold = false;
   private tmpQ = new THREE.Quaternion();
   private tmpV = new THREE.Vector3();
   private bodyMat = toon(PAL.body);
@@ -279,6 +281,8 @@ export class Mannequin {
       th.rotation.set(-0.6, 0, sx * 0.3);
       el.add(th);
       this.probe('hand' + side, el, 0, -DIM.forearm - DIM.hand, 0);
+      this.probe('grip' + side, el, 0, -DIM.forearm - 0.045, 0.004);
+      this.probe('sh' + side, sh, 0, 0, 0);
       // manubrio (prop)
       const db = new THREE.Group();
       const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.16, 8), toon(PAL.prop));
@@ -311,11 +315,12 @@ export class Mannequin {
       this.part(ank, [0, -0.058, 0.14], [0.04, 0.016, 0.025], D, undefined, 'foot' + side);
       this.probe('heel' + side, ank, 0, -0.07, -0.04);
       this.probe('toe' + side, ank, 0, -0.07, 0.16);
+      this.probe('sole' + side, ank, 0, -0.075, 0.06);
     }
   }
 
   showProp(name: Prop) {
-    const on = name !== 'none';
+    const on = name === 'dumbbells' || name === 'dumbbells-neutral';
     for (const k of ['dumbbellL', 'dumbbellR']) {
       this.propsGroup[k].visible = on;
       this.propsGroup[k].rotation.y = name === 'dumbbells-neutral' ? Math.PI / 2 : 0;
@@ -347,8 +352,8 @@ export class Mannequin {
    * IK analitica a 2 ossa per il braccio: porta la mano su `target` (mondo).
    * `pole` è nel frame locale del torace (dove deve puntare il gomito).
    */
-  solveArmIK(side: 'L' | 'R', target: THREE.Vector3, pole: THREE.Vector3) {
-    const L1 = DIM.upperArm, L2 = DIM.forearm + DIM.hand;
+  solveArmIK(side: 'L' | 'R', target: THREE.Vector3, pole: THREE.Vector3, grip = false) {
+    const L1 = DIM.upperArm, L2 = DIM.forearm + (grip ? 0.045 : DIM.hand);
     const sh = this.j['sh' + side], el = this.j['el' + side], chest = this.j.chest;
     this.root.updateMatrixWorld(true);
     const S = sh.getWorldPosition(new THREE.Vector3());
@@ -417,13 +422,34 @@ export class Mannequin {
     return box;
   }
 
+  /** Finitura "oro" (vale per tutto il corpo). */
+  setGold(on: boolean) {
+    this.gold = on;
+    this.bodyMat.color.set(on ? 0xffcd75 : PAL.body);
+    this.darkMat.color.set(on ? 0xc8902c : PAL.bodyDark);
+    this.paintKey = '';
+  }
+
+  joint3(name: string) { return this.j[name]; }
+
+  /** Il mesh appartiene al manichino? */
+  owns(o: THREE.Object3D) {
+    for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p === this.root) return true;
+    return false;
+  }
+
+  /** Il mesh è (circa) la testa? */
+  isHead(o: THREE.Object3D) {
+    return o.parent?.parent === this.j.neck;
+  }
+
   setMuscles(primary: Set<MuscleId>, secondary: Set<MuscleId>, intensity: number, time: number) {
     // pulsazione a 4 gradini (più "pixel art" e ricolora solo quando cambia)
     const step = Math.round((0.5 + 0.5 * Math.sin(time * 6)) * 3) / 3;
     const key = [...primary].join() + '|' + [...secondary].join() + '|' + intensity.toFixed(2) + '|' + step;
     if (key === this.paintKey) return;
     this.paintKey = key;
-    const skin = new THREE.Color(PAL.body);
+    const skin = new THREE.Color(this.gold ? 0xffcd75 : PAL.body);
     const cP = new THREE.Color(PAL.primary).lerp(new THREE.Color(PAL.primaryHot), intensity * step * 0.55);
     const cache = new Map<string | null, THREE.Color>();
     const colorOf = (r: string | null) => {

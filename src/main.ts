@@ -8,6 +8,8 @@ import { claudePrompt, COLUMNS, CSV_HEADER, EXAMPLE } from './format';
 import { EXERCISES, fallbackExercise, type ExerciseDef } from './model/exercises';
 import { MUSCLES, normalizeMuscle, type MuscleId } from './model/mannequin';
 import { Stage } from './model/stage';
+import { watchSecretCode } from './model/gym';
+import type { Sfx } from './audio';
 import { Player } from './player';
 import {
   buildTimeline, formatTime, parsePhases, parseProgramCsv, PHASE_LABEL, segmentAt,
@@ -74,6 +76,17 @@ function ask(msg: string, yes = 'Sì', no = 'No'): Promise<boolean> {
 }
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = app) => root.querySelector(sel) as T;
+
+/** Stage con gli effetti "nascosti" collegati a suoni e toast. */
+function makeStage(host: HTMLElement) {
+  const st = new Stage(host);
+  st.onEgg = (e) => {
+    if (e.sfx) { audio.unlock(); audio.play(e.sfx as Sfx); }
+    if (e.msg) toast(e.msg);
+  };
+  return st;
+}
+watchSecretCode((on) => { audio.unlock(); audio.play('power'); toast(on ? '✦ MODALITÀ LEGGENDA ✦' : 'Di nuovo mortale.'); });
 
 // ------------------------------------------------------------ helpers esercizi
 
@@ -322,7 +335,7 @@ function previewView(row: ExerciseRow, back: () => void) {
     </div>
   </div>`);
 
-  const stage = new Stage($('#stage', el));
+  const stage = makeStage($('#stage', el));
   stage.setExercise(def, primary, secondary);
   // in anteprima niente voce, solo suoni (se attivi)
   const prevVoice = voice.on;
@@ -437,7 +450,7 @@ function workoutView(p: Program) {
     </div>
   </div>`);
 
-  const stage = new Stage($('#stage', el));
+  const stage = makeStage($('#stage', el));
   const player = new Player(tl, audio, voice, { speak: speakFor });
   let curEx = -1;
   let wake: WakeLockSentinel | null = null;
@@ -510,7 +523,7 @@ function workoutView(p: Program) {
     await player.toggle();
     setPlayBtn();
   };
-  player.onEnd = () => { setPlayBtn(); wake?.release(); };
+  player.onEnd = () => { setPlayBtn(); wake?.release(); save('fcg.done', load('fcg.done', 0) + 1); };
 
   // se il sistema sospende l'audio (chiamata, blocco schermo iOS) mettiamo in pausa davvero
   const onCtxState = () => { if (audio.ctx.state !== 'running' && player.playing) { player.pause(); setPlayBtn(); } };

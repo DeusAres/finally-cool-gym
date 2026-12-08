@@ -6,6 +6,8 @@
 
 import type { MuscleId, Pose, PoseKey, Prop } from './mannequin';
 
+type V3 = [number, number, number];
+
 export type Anchor = 'feet' | 'footL' | 'toes' | 'knees' | 'sacrum' | 'none';
 
 export type Category = 'Gambe' | 'Spinta' | 'Tirata' | 'Braccia e spalle' | 'Core' | 'Cardio';
@@ -32,6 +34,18 @@ export interface ExerciseDef {
   alternate?: boolean;
   /** Esercizio in sospensione alla sbarra (altezza in m), niente appoggio a terra. */
   hang?: { bar: number; pole: [number, number, number] };
+  /** Elastici: coppie di probe (es. soleL-gripL) collegate da un tubo che si assottiglia allungandosi. */
+  band?: [string, string][];
+  /** Mani su un attrezzo che segue il corpo (IK ogni frame): punti nel frame di torace/bacino, lato sinistro, da t=0 a t=1. */
+  grip?: { frame: 'chest' | 'pelvis'; a: V3; b: V3; pole: V3 };
+  /** Altezza dei due gruppi di contatto (default 0 = pavimento): il primo gruppo decide l'altezza del corpo. */
+  contactY?: [number, number];
+  /** Gruppo che poggia su un attrezzo ad altezza y ('auto' = misurata sulla posa A con l'altro piede a terra). */
+  support?: { groups: string[]; y: number | 'auto' };
+  /** Altezza delle mani a terra (plantHands): default pavimento. */
+  handsY?: number;
+  /** Panca o box sotto il corpo: centrata sui probe indicati (posa A, B o intermedia), spostata di dx/dz. */
+  furniture?: { kind: 'bench' | 'box'; at: string[]; pose?: 'a' | 'b' | 'mid'; dx?: number; dz?: number; across?: boolean };
   /** Angolo azimutale iniziale della camera in gradi (0 = frontale). */
   view?: number;
   cue: string;
@@ -79,6 +93,7 @@ const HANDS = ['handL', 'handR', 'forearmL', 'forearmR', 'elbowL', 'elbowR'];
 const FEET = ['footL', 'footR'];
 const KNEES = ['kneeL', 'kneeR', 'shinL', 'shinR'];
 const PUSH_POLE: [number, number, number] = [0.45, -0.85, -0.25];
+export const BENCH_H = 0.44;
 
 const LIST: ExerciseDef[] = [
   // ------------------------------------------------------------ GAMBE
@@ -291,6 +306,124 @@ const LIST: ExerciseDef[] = [
     anchor: 'toes', plantHands: PUSH_POLE, alternate: true, view: 75,
     primary: ['abs', 'front_delts'], secondary: ['quads', 'obliques', 'chest'],
     cue: 'Spalle sopra le mani, porta il ginocchio al petto alternando le gambe.',
+  },
+
+  // ------------------------------------------------------------ ATTREZZI
+  {
+    id: 'kb_swing', name: 'Kettlebell swing', category: 'Gambe',
+    a: P({ rootX: 62, spine: 6, hipFlex: 78, kn: 26, shFlex: 28, shAbd: -13, el: 4, neck: -22, flatFeet: true }),
+    b: P({ rootX: -4, hipFlex: -4, kn: 3, shFlex: 92, shAbd: -14, el: 4, flatFeet: true }),
+    anchor: 'feet', prop: 'kettlebell', view: 80,
+    primary: ['glutes', 'hamstrings'], secondary: ['lower_back', 'front_delts', 'abs', 'forearms'],
+    cue: 'Spinta esplosiva delle anche, braccia rilassate: la kettlebell sale per inerzia.',
+  },
+  {
+    id: 'goblet_squat', name: 'Goblet squat con kettlebell', category: 'Gambe',
+    a: P({ rootX: 30, spine: 4, hipFlex: 118, kn: 122, hipAbd: 14, hipRot: 14, shFlex: 18, shAbd: -4, el: 142, flatFeet: true }),
+    b: P({ hipAbd: 8, hipRot: 10, shFlex: 22, shAbd: -4, el: 142, flatFeet: true }),
+    anchor: 'feet', prop: 'kettlebell-goblet', view: 50,
+    primary: ['quads', 'glutes'], secondary: ['adductors', 'abs', 'lower_back'],
+    cue: 'Kettlebell al petto, gomiti dentro le ginocchia, scendi con il busto alto.',
+  },
+  {
+    id: 'back_squat', name: 'Squat con bilanciere', category: 'Gambe',
+    a: P({ rootX: 40, spine: 4, hipFlex: 120, kn: 116, hipAbd: 12, hipRot: 12, shAbd: 70, el: 120, flatFeet: true }),
+    b: P({ hipAbd: 8, hipRot: 10, shAbd: 70, el: 120, flatFeet: true }),
+    anchor: 'feet', prop: 'barbell', grip: { frame: 'chest', a: [0.4, 0.27, -0.085], b: [0.4, 0.27, -0.085], pole: [0.35, -1, -0.45] }, view: 55,
+    primary: ['quads', 'glutes'], secondary: ['hamstrings', 'lower_back', 'adductors', 'abs'],
+    cue: 'Bilanciere sui trapezi, petto alto, spingi il pavimento con tutto il piede.',
+  },
+  {
+    id: 'step_up', name: 'Step-up sul box', category: 'Gambe',
+    a: P({ rootX: 12, hipFlexL: 74, knL: 84, hipFlexR: -6, knR: 4, ankR: 8, shAbd: 8, el: 12, shFlexR: 20, shFlexL: -10 }),
+    b: P({ rootX: 2, hipFlexL: 2, knL: 2, hipFlexR: 70, knR: 88, ankR: 20, shAbd: 8, el: 12, shFlexR: -15, shFlexL: 25 }),
+    anchor: 'footL', support: { groups: ['footL'], y: 'auto' }, furniture: { kind: 'box', at: ['heelL', 'toeL'], pose: 'a', dz: -0.02 }, view: 75,
+    primary: ['quads', 'glutes'], secondary: ['hamstrings', 'calves', 'adductors'],
+    cue: 'Spingi con il tallone della gamba sul box, non darti lo slancio con quella a terra.',
+  },
+  {
+    id: 'bulgarian_squat', name: 'Squat bulgaro', category: 'Gambe',
+    a: P({ rootX: 14, hipFlexL: 86, knL: 92, hipFlexR: -22, knR: 104, ankR: 60, ankL: -6, shAbd: 10, el: 10 }),
+    b: P({ rootX: 6, hipFlexL: 26, knL: 22, hipFlexR: -34, knR: 72, ankR: 60, ankL: -6, shAbd: 10, el: 10 }),
+    anchor: 'footL', contacts: [['footL'], ['footR']], contactY: [0, BENCH_H], furniture: { kind: 'bench', at: ['heelR', 'toeR'], pose: 'a', dz: -0.06, across: true }, view: 80,
+    primary: ['quads', 'glutes'], secondary: ['adductors', 'hamstrings'],
+    cue: 'Piede dietro sulla panca, scendi in verticale con il peso sulla gamba davanti.',
+  },
+  {
+    id: 'hip_thrust', name: 'Hip thrust con bilanciere', category: 'Gambe',
+    a: P({ rootX: -62, hipFlex: 92, kn: 92, shAbd: 30, el: 30, flatFeet: true }),
+    b: P({ rootX: -98, hipFlex: 4, kn: 92, shAbd: 30, el: 30, neck: 14, flatFeet: true }),
+    anchor: 'feet', contacts: [['chest'], FEET], contactY: [BENCH_H, 0], prop: 'barbell',
+    grip: { frame: 'pelvis', a: [0.34, -0.04, 0.19], b: [0.34, -0.04, 0.19], pole: [1, 0.2, 0.25] },
+    furniture: { kind: 'bench', at: ['back'], pose: 'b', dz: -0.17, across: true }, view: 80,
+    primary: ['glutes'], secondary: ['hamstrings', 'quads', 'abs'],
+    cue: 'Scapole sulla panca, spingi coi talloni fino ad allineare busto e cosce.',
+  },
+  {
+    id: 'bench_press', name: 'Panca piana con bilanciere', category: 'Spinta',
+    a: P({ rootX: -90, hipFlex: -14, kn: 88, shAbd: 60, el: 90, flatFeet: true }),
+    b: P({ rootX: -90, hipFlex: -14, kn: 88, shFlex: 90, el: 4, flatFeet: true }),
+    anchor: 'sacrum', contacts: [['chest', 'pelvis'], FEET], contactY: [BENCH_H, 0], prop: 'barbell',
+    grip: { frame: 'chest', a: [0.31, 0.15, 0.2], b: [0.31, 0.19, 0.62], pole: [1, 0.05, -0.45] },
+    furniture: { kind: 'bench', at: ['back', 'sacrum'], pose: 'mid', dz: -0.22 }, view: 70,
+    primary: ['chest', 'triceps', 'front_delts'], secondary: ['side_delts', 'forearms'],
+    cue: 'Scapole addotte, piedi a terra, bilanciere sulla linea del petto.',
+  },
+  {
+    id: 'incline_pushup', name: 'Piegamenti inclinati (mani sulla panca)', category: 'Spinta',
+    a: P({ rootX: 58, shFlex: 58, shAbd: 12, ank: 30, neck: -10 }),
+    b: P({ rootX: 48, shFlex: 48, shAbd: 12, ank: 28, neck: -10 }),
+    anchor: 'toes', plantHands: PUSH_POLE, handsY: BENCH_H, furniture: { kind: 'bench', at: ['handL', 'handR'], pose: 'b', dz: 0.05, across: true }, view: 75,
+    primary: ['chest', 'triceps', 'front_delts'], secondary: ['abs'],
+    cue: 'Corpo in linea, petto verso il bordo della panca, gomiti a 45°.',
+  },
+  {
+    id: 'bench_dip', name: 'Dip alla panca', category: 'Spinta',
+    a: P({ rootX: 6, hipFlex: 102, kn: 64, shFlex: -45, el: 95, flatFeet: true }),
+    b: P({ rootX: 0, hipFlex: 88, kn: 88, shFlex: -28, el: 4, flatFeet: true }),
+    anchor: 'feet', plantHands: [0.12, -0.25, -1], handsY: BENCH_H, furniture: { kind: 'bench', at: ['handL', 'handR'], pose: 'b', dz: -0.1, across: true }, view: 70,
+    primary: ['triceps'], secondary: ['chest', 'front_delts'],
+    cue: 'Mani sul bordo della panca, scendi piegando i gomiti all\'indietro, spalle basse.',
+  },
+  {
+    id: 'medball_slam', name: 'Med ball slam', category: 'Cardio',
+    a: P({ spine: -6, shFlex: 172, shAbd: -7, el: 12, ank: 4 }),
+    b: P({ rootX: 58, spine: 10, hipFlex: 72, kn: 52, shFlex: 64, shAbd: -8, el: 10, neck: -20, flatFeet: true }),
+    anchor: 'feet', prop: 'medball', view: 75,
+    primary: ['lats', 'abs'], secondary: ['front_delts', 'triceps', 'glutes'],
+    cue: 'Palla sopra la testa, poi scagliala a terra con tutto il corpo.',
+  },
+  {
+    id: 'barbell_curl', name: 'Curl con bilanciere', category: 'Braccia e spalle',
+    a: P({ shAbd: 4, el: 6, shTwist: 0 }),
+    b: P({ shAbd: 4, el: 138, shFlex: 14 }),
+    anchor: 'feet', prop: 'barbell', view: 60,
+    primary: ['biceps'], secondary: ['forearms', 'front_delts'],
+    cue: 'Gomiti fermi, presa alla larghezza delle spalle, niente slancio.',
+  },
+  {
+    id: 'band_pull_apart', name: 'Pull apart con elastico', category: 'Tirata',
+    a: P({ shAbd: 90, shRot: -78, el: 4 }),
+    b: P({ shAbd: 90, shRot: 4, el: 4 }),
+    anchor: 'feet', band: [['gripL', 'gripR']], view: 15,
+    primary: ['rear_delts'], secondary: ['traps', 'side_delts'],
+    cue: 'Braccia tese all\'altezza delle spalle, apri l\'elastico stringendo le scapole.',
+  },
+  {
+    id: 'band_row', name: 'Rematore seduto con elastico', category: 'Tirata',
+    a: P({ spine: 18, hipFlex: 92, ank: -8, shFlex: 78, shAbd: 6, el: 4, neck: -6 }),
+    b: P({ spine: -4, hipFlex: 92, ank: -8, shFlex: -12, shAbd: 10, el: 96 }),
+    anchor: 'sacrum', contacts: [['pelvis'], FEET], mat: true, band: [['soleL', 'gripL'], ['soleR', 'gripR']], view: 85,
+    primary: ['lats', 'rear_delts'], secondary: ['biceps', 'traps'],
+    cue: 'Elastico sotto i piedi, busto dritto, porta i gomiti indietro vicino ai fianchi.',
+  },
+  {
+    id: 'band_curl', name: 'Curl con elastico', category: 'Braccia e spalle',
+    a: P({ ...STAND, el: 6 }),
+    b: P({ ...STAND, el: 140, shFlex: 12 }),
+    anchor: 'feet', band: [['soleL', 'gripL'], ['soleR', 'gripR']], view: 60,
+    primary: ['biceps'], secondary: ['forearms'],
+    cue: 'Elastico sotto i piedi, gomiti fermi, controlla anche la discesa.',
   },
 ];
 
