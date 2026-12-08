@@ -70,13 +70,13 @@ Push Day,plank,Plank,3,1,hold:45,0,45,0,5,abs;~obliques,
 Nell'app: **Formato CSV → Copia prompt per Claude**. Incolla il prompt in una chat, descrivi le tue esigenze e
 importa il CSV che ti restituisce.
 
-Se servono esercizi che non sono nella libreria 3D, Claude li mette comunque nel CSV con un id nuovo (manichino
-generico) e aggiunge un secondo blocco **ESERCIZI DA AGGIUNGERE**:
+Il prompt prevede due risposte possibili, mai insieme:
 
-```csv
-id,name,category,primary,secondary,equipment,alternate,start_position,end_position,cue
-```
-
-con posizione di partenza (muscolo allungato) e di arrivo (contratto), punti d'appoggio e muscoli. Quel blocco va
-girato allo sviluppo per creare le animazioni in `src/model/exercises.ts`; una volta aggiunto l'id, il CSV già
-importato mostra l'animazione senza modifiche.
+1. **Mancano esercizi** nella libreria 3D → Claude non genera il CSV e restituisce solo il blocco
+   **ESERCIZI DA AGGIUNGERE**:
+   ```csv
+   id,name,category,primary,secondary,equipment,alternate,start_position,end_position,cue
+   ```
+   con posizione di partenza (muscolo allungato) e di arrivo (contratto), punti d'appoggio e muscoli.
+   Va girato allo sviluppo per creare le animazioni in `src/model/exercises.ts`; poi si richiede il programma.
+2. **Tutti gli esercizi sono disponibili** → solo il CSV, da importare nell'app.
