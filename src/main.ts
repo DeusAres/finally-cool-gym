@@ -269,8 +269,10 @@ function libraryView() {
   const el = mount(`
   <div class="screen">
     <div class="topbar"><button class="btn ghost icon" id="back">◀</button><h2>LIBRERIA 3D</h2></div>
-    <div class="lib">${Object.values(EXERCISES).map((e) => `<button class="btn" data-ex="${e.id}">${esc(e.name)}</button>`).join('')}</div>
-    <p class="muted">L'id da usare nel CSV è quello tra parentesi nella schermata dell'esercizio.</p>
+    ${[...new Set(Object.values(EXERCISES).map((e) => e.category))].map((cat) => `
+      <h3 style="margin:16px 4px 8px;color:var(--c4)">${esc(cat.toUpperCase())}</h3>
+      <div class="lib">${Object.values(EXERCISES).filter((e) => e.category === cat).map((e) => `<button class="btn" data-ex="${e.id}">${esc(e.name)}</button>`).join('')}</div>`).join('')}
+    <p class="muted">L'id da usare nel CSV è quello tra parentesi nella schermata dell'esercizio. I movimenti alternati (dx/sx) cambiano lato a ogni ripetizione.</p>
   </div>`);
   el.onclick = (e) => {
     const t = (e.target as HTMLElement).closest('button');
@@ -278,9 +280,10 @@ function libraryView() {
     if (t.id === 'back') home();
     else if (t.dataset.ex) {
       const d = EXERCISES[t.dataset.ex];
+      const isStatic = JSON.stringify(d.a) === JSON.stringify(d.b);
       const row: ExerciseRow = {
-        kind: 'exercise', exerciseId: d.id, name: d.name, sets: 1, reps: 1,
-        phases: parsePhases(d.id === 'plank' ? 'hold:4' : 'con:1.5|hold:0.8|ecc:2'),
+        kind: 'exercise', exerciseId: d.id, name: d.name, sets: 1, reps: d.alternate ? 2 : 1,
+        phases: parsePhases(isStatic ? 'hold:4' : 'con:1.5|hold:0.8|ecc:2'),
         restReps: 0, restSets: 0, restAfter: 0, prep: 0, muscles: [], notes: '',
       };
       previewView(row, libraryView);
@@ -299,7 +302,7 @@ function stageHtml() {
 
 function previewView(row: ExerciseRow, back: () => void) {
   const { def, primary, secondary } = resolveExercise(row);
-  const prog: Program = { name: 'preview', rows: [{ ...row, sets: 1, reps: 1, prep: 0, restReps: 0, restSets: 0, restAfter: 0 }] };
+  const prog: Program = { name: 'preview', rows: [{ ...row, sets: 1, reps: def.alternate ? 2 : 1, prep: 0, restReps: 0, restSets: 0, restAfter: 0 }] };
   const tl = buildTimeline(prog, { loop: true });
 
   const el = mount(`
@@ -331,7 +334,7 @@ function previewView(row: ExerciseRow, back: () => void) {
   const makePlayer = () => {
     player.destroy();
     const r = slow ? { ...row, phases: row.phases.map((p) => ({ ...p, duration: p.duration * 2 })) } : row;
-    slowTl = buildTimeline({ name: 'preview', rows: [{ ...r, sets: 1, reps: 1, prep: 0, restReps: 0, restSets: 0, restAfter: 0 }] }, { loop: true });
+    slowTl = buildTimeline({ name: 'preview', rows: [{ ...r, sets: 1, reps: def.alternate ? 2 : 1, prep: 0, restReps: 0, restSets: 0, restAfter: 0 }] }, { loop: true });
     player = new Player(slowTl, audio, voice, { loop: true });
     player.play();
   };
@@ -350,7 +353,7 @@ function previewView(row: ExerciseRow, back: () => void) {
     }
     $('#ptime', el).textContent = s.kind === 'phase' ? Math.max(0, s.end - player.pos).toFixed(1) : '';
     $('#pbar', el).style.width = (st.p * 100).toFixed(1) + '%';
-    return { t: st.t, intensity: st.intensity };
+    return { t: st.t, intensity: st.intensity, mirror: st.s.rep % 2 === 0 };
   };
 
   player.play();
@@ -492,7 +495,7 @@ function workoutView(p: Program) {
     $('#trem', el).textContent = '-' + formatTime(tl.duration - player.pos);
     $('#tbar', el).style.width = ((player.pos / tl.duration) * 100).toFixed(2) + '%';
     overlay.textContent = !player.playing && s.kind !== 'done' ? (player.pos === 0 ? 'TOCCA ▶' : 'PAUSA') : '';
-    return { t: st.t, intensity: player.playing || s.kind === 'done' ? st.intensity : st.intensity * 0.6 };
+    return { t: st.t, intensity: player.playing || s.kind === 'done' ? st.intensity : st.intensity * 0.6, mirror: s.rep % 2 === 0 };
   };
   let lastI = -1;
 

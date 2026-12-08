@@ -26,7 +26,7 @@ Push Day,rest,Acqua,,,,,,60,,,
 Push Day,plank,Plank,3,1,hold:45,0,45,0,5,abs;~obliques,`;
 
 export function claudePrompt(): string {
-  const exs = Object.values(EXERCISES).map((e) => `- ${e.id}: ${e.name}`).join('\n');
+  const exs = Object.values(EXERCISES).map((e) => `- ${e.id}: ${e.name} [${e.category}]${e.alternate ? " (alterna dx/sx a ogni ripetizione)" : ""}`).join('\n');
   const mus = Object.keys(MUSCLES).join(', ');
   const cols = COLUMNS.map(([c, d, def]) => `- ${c}: ${d} (default: ${def})`).join('\n');
   return `Creami un programma di allenamento come file CSV per l'app "Finally Cool Gym".

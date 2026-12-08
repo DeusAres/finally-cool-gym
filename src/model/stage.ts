@@ -3,9 +3,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Mannequin, PAL, toon, type MuscleId } from './mannequin';
-import { lerpPose, type ExerciseDef } from './exercises';
+import { lerpPose, mirrorPose, type ExerciseDef } from './exercises';
+import type { Pose } from './mannequin';
 
-const PIXEL = 3; // dimensione di un "pixel" logico in px CSS
+const ARM_GROUPS = ['upperArmL', 'upperArmR', 'forearmL', 'forearmR', 'handL', 'handR', 'elbowL', 'elbowR'];
+
 
 export class Stage {
   readonly renderer: THREE.WebGLRenderer;
@@ -16,6 +18,7 @@ export class Stage {
   private mat: THREE.Object3D;
   private def: ExerciseDef | null = null;
   private anchorTarget = new THREE.Vector3();
+  private bar: THREE.Group;
   private primary = new Set<MuscleId>();
   private secondary = new Set<MuscleId>();
   private ro: ResizeObserver;
@@ -23,9 +26,10 @@ export class Stage {
   private intensity = 0;
   private raf = 0;
   /** Chiamata a ogni frame prima del render: deve restituire stato (t 0..1) e intensità muscolare. */
-  driver?: () => { t: number; intensity: number };
+  driver?: () => { t: number; intensity: number; mirror?: boolean };
 
-  constructor(private host: HTMLElement) {
+  /** pixel: dimensione di un "pixel" logico in px CSS (1 = risoluzione piena). */
+  constructor(private host: HTMLElement, private pixel = 2) {
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'low-power' });
     this.renderer.setPixelRatio(1);
     this.renderer.shadowMap.enabled = true;
@@ -45,6 +49,10 @@ export class Stage {
     const sc = sun.shadow.camera;
     sc.left = sc.bottom = -2; sc.right = sc.top = 2; sc.near = 0.5; sc.far = 12;
     this.scene.add(sun);
+    // controluce fredda: stacca la silhouette dallo sfondo
+    const rim = new THREE.DirectionalLight(0x73eff7, 0.9);
+    rim.position.set(-3, 2.5, -4);
+    this.scene.add(rim);
 
     // pavimento a scacchi (texture "nearest" = pixel netti)
     const c = document.createElement('canvas');
@@ -71,6 +79,23 @@ export class Stage {
     this.mat.receiveShadow = true;
     this.scene.add(this.mat);
 
+    // sbarra per trazioni (montanti + barra)
+    this.bar = new THREE.Group();
+    const barMat = toon(0x566c86);
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.1, 10), barMat);
+    rod.rotation.z = Math.PI / 2;
+    rod.castShadow = true;
+    this.bar.add(rod);
+    for (const sx of [-1, 1]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1, 0.05), barMat);
+      post.scale.y = 1;
+      post.position.set(sx * 0.55, -0.5, 0);
+      post.castShadow = true;
+      this.bar.add(post);
+    }
+    this.bar.visible = false;
+    this.scene.add(this.bar);
+
     this.scene.add(this.man.root);
 
     this.controls = new OrbitControls(this.camera, cv);
@@ -78,7 +103,7 @@ export class Stage {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.12;
     this.controls.minDistance = 1.6;
-    this.controls.maxDistance = 7;
+    this.controls.maxDistance = 9;
     this.controls.maxPolarAngle = Math.PI * 0.495;
 
     this.ro = new ResizeObserver(() => this.resize());
@@ -93,7 +118,7 @@ export class Stage {
 
   private resize() {
     const w = Math.max(1, this.host.clientWidth), h = Math.max(1, this.host.clientHeight);
-    this.renderer.setSize(Math.ceil(w / PIXEL), Math.ceil(h / PIXEL), false);
+    this.renderer.setSize(Math.ceil(w / this.pixel), Math.ceil(h / this.pixel), false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -105,52 +130,129 @@ export class Stage {
     this.secondary = new Set(secondary);
     this.man.showProp(def.prop ?? 'none');
     this.mat.visible = !!def.mat;
+    this.bar.visible = !!def.hang;
+    if (def.hang) {
+      this.bar.position.y = def.hang.bar;
+      for (const post of this.bar.children.slice(1)) { post.scale.y = def.hang.bar; post.position.y = -def.hang.bar / 2; }
+    }
     if (!changed && !resetView) return;
 
-    // ancoraggio: il punto di contatto resta fermo, il punto più basso tocca terra
-    const anchorOf = (): THREE.Vector3 => {
-      const m = this.man;
-      const v = new THREE.Vector3();
-      switch (def.anchor) {
-        case 'feet': return m.probeWorld('heelL').add(m.probeWorld('heelR', v)).add(m.probeWorld('toeL', v)).add(m.probeWorld('toeR', v)).multiplyScalar(0.25);
-        case 'toes': return m.probeWorld('toeL').add(m.probeWorld('toeR', v)).multiplyScalar(0.5);
-        case 'footL': return m.probeWorld('heelL').add(m.probeWorld('toeL', v)).multiplyScalar(0.5);
-        case 'sacrum': return m.probeWorld('sacrum');
-        default: return m.probeWorld('pelvis');
+    this.floorY = def.mat ? 0.02 : 0;
+    this.contactA = def.contacts ? new Set(def.contacts[0]) : null;
+    this.contactB = def.contacts ? new Set(def.contacts[1]) : null;
+    this.exclude = def.plantHands || def.hang ? new Set(ARM_GROUPS) : null;
+
+    // 1) centro orizzontale: l'ancora resta ferma, il corpo (posa intermedia) è centrato sull'origine
+    this.anchorTarget.set(0, 0, 0);
+    this.solve(lerpPose(def.a, def.b, 0.5), false);
+    const mid = this.man.surfaceBox().getCenter(new THREE.Vector3());
+    this.anchorTarget.set(-mid.x, 0, -mid.z);
+
+    // 2) bersagli delle mani: dalla posa B (braccia distese) appoggiate al pavimento / alla sbarra
+    if (def.plantHands || def.hang) {
+      this.solve(def.b, false);
+      for (const side of ['L', 'R'] as const) {
+        const h = this.man.probeWorld('hand' + side);
+        this.handTarget[side].set(h.x, def.hang ? def.hang.bar : this.floorY + 0.03, h.z);
       }
-    };
-    this.man.root.position.set(0, 0, 0);
-    let lowest = Infinity;
-    const box = new THREE.Box3();
-    // con le mani a terra (IK) il riferimento è la posa B, dove le braccia sono distese
-    for (const t of def.plantHands ? [1] : [0, 0.5, 1]) {
-      this.man.applyPose(lerpPose(def.a, def.b, t));
-      const a = anchorOf();
-      const pb = this.man.probeBox();
-      lowest = Math.min(lowest, pb.min.y - a.y);
-      box.union(pb.translate(a.clone().negate()));
-      if (def.plantHands) {
-        this.handRel.L = this.man.probeWorld('handL').sub(a);
-        this.handRel.R = this.man.probeWorld('handR').sub(a);
-      }
+      if (def.hang) for (const side of ['L', 'R'] as const) this.handTarget[side].set((side === 'L' ? 1 : -1) * 0.28, def.hang.bar - 0.01, 0.02);
     }
-    // anchorTarget: dove deve stare il punto di ancoraggio nel mondo
-    const center = box.getCenter(new THREE.Vector3());
-    this.anchorTarget.set(-center.x, -lowest, -center.z);
-    this.anchorFn = anchorOf;
 
     if (resetView) {
+      const box = new THREE.Box3();
+      for (const t of [0, 0.5, 1]) {
+        this.solve(lerpPose(def.a, def.b, t), true);
+        box.union(this.man.surfaceBox());
+      }
       const size = box.getSize(new THREE.Vector3());
-      const target = new THREE.Vector3(0, Math.max(0.35, (box.max.y - lowest) * 0.5), 0);
-      const dist = Math.max(2.4, Math.max(size.x, size.y, size.z) * 2.3);
+      const center = box.getCenter(new THREE.Vector3());
+      // tappetino orientato e centrato sotto il corpo
+      this.mat.rotation.y = size.x > size.z ? Math.PI / 2 : 0;
+      this.mat.position.x = center.x;
+      this.mat.position.z = center.z;
+      const target = new THREE.Vector3(center.x, Math.max(0.3, center.y), center.z);
+      // distanza per far entrare la sfera che contiene il movimento, sia in verticale che in orizzontale
+      const radius = size.length() / 2;
+      const vf = THREE.MathUtils.degToRad(this.camera.fov);
+      const hf = 2 * Math.atan(Math.tan(vf / 2) * this.camera.aspect);
+      const dist = Math.max(1.6, (radius / Math.sin(Math.min(vf, hf) / 2)) * 1.0);
       const az = THREE.MathUtils.degToRad(def.view ?? 30);
       this.controls.target.copy(target);
-      this.camera.position.set(Math.sin(az) * dist, target.y + dist * 0.28, Math.cos(az) * dist);
+      const el = 0.24;
+      this.camera.position.set(target.x + Math.sin(az) * Math.cos(el) * dist, target.y + Math.sin(el) * dist, target.z + Math.cos(az) * Math.cos(el) * dist);
       this.controls.update();
     }
   }
-  private anchorFn: () => THREE.Vector3 = () => new THREE.Vector3();
-  private handRel = { L: new THREE.Vector3(), R: new THREE.Vector3() };
+
+  private floorY = 0;
+  private contactA: Set<string> | null = null;
+  private contactB: Set<string> | null = null;
+  private exclude: Set<string> | null = null;
+  private handTarget = { L: new THREE.Vector3(), R: new THREE.Vector3() };
+  private mirror = false;
+
+  private anchorWorld(): THREE.Vector3 {
+    const m = this.man;
+    const v = new THREE.Vector3();
+    switch (this.def!.anchor) {
+      case 'feet': return m.probeWorld('heelL').add(m.probeWorld('heelR', v)).add(m.probeWorld('toeL', v)).add(m.probeWorld('toeR', v)).multiplyScalar(0.25);
+      case 'toes': return m.probeWorld('toeL').add(m.probeWorld('toeR', v)).multiplyScalar(0.5);
+      case 'footL': return m.probeWorld('heelL').add(m.probeWorld('toeL', v)).multiplyScalar(0.5);
+      case 'knees': return m.probeWorld('kneeL').add(m.probeWorld('kneeR', v)).multiplyScalar(0.5);
+      case 'sacrum': return m.probeWorld('sacrum');
+      default: return m.probeWorld('pelvis');
+    }
+  }
+
+  /**
+   * Posa + appoggio: (1) se ci sono due gruppi di contatto inclina il bacino finché toccano
+   * entrambi, (2) tiene ferma l'ancora in orizzontale, (3) porta il punto più basso sul pavimento,
+   * (4) IK delle mani (a terra o sulla sbarra).
+   */
+  private solve(pose: Pose, ik: boolean) {
+    const m = this.man;
+    const def = this.def!;
+    m.root.position.set(0, 0, 0);
+    m.applyPose(pose);
+    m.root.updateMatrixWorld(true);
+
+    if (this.contactA && this.contactB) {
+      const axis = def.contactAxis ?? 'x';
+      const base = m.pelvis.rotation[axis];
+      const f = (d: number) => {
+        m.pelvis.rotation[axis] = base + d;
+        m.root.updateMatrixWorld(true);
+        return m.surfaceMinY(this.contactA) - m.surfaceMinY(this.contactB);
+      };
+      // secante su un piccolo intervallo di inclinazione
+      let d0 = 0, f0 = f(0), d1 = 0.04, f1 = f(d1);
+      for (let i = 0; i < 8 && Math.abs(f1) > 0.0015; i++) {
+        const den = f1 - f0;
+        if (Math.abs(den) < 1e-6) break;
+        const d2 = THREE.MathUtils.clamp(d1 - (f1 * (d1 - d0)) / den, -0.5, 0.5);
+        d0 = d1; f0 = f1; d1 = d2; f1 = f(d1);
+      }
+      if (Math.abs(f1) > Math.abs(f(0))) f(0);
+      else f(d1);
+    }
+
+    const a = this.anchorWorld();
+    m.root.position.set(this.anchorTarget.x - a.x, 0, this.anchorTarget.z - a.z);
+    if (def.hang) {
+      m.root.position.y = (pose.liftY ?? 0) / 100;
+    } else {
+      m.root.updateMatrixWorld(true);
+      m.root.position.y = this.floorY - m.surfaceMinY(null, this.exclude);
+    }
+    m.root.updateMatrixWorld(true);
+
+    if (ik && (def.plantHands || def.hang)) {
+      const pole = def.plantHands ?? def.hang!.pole;
+      for (const side of ['L', 'R'] as const) {
+        m.solveArmIK(side, this.handTarget[side], new THREE.Vector3(side === 'L' ? pole[0] : -pole[0], pole[1], pole[2]));
+      }
+    }
+  }
 
   resetView() {
     if (this.def) this.setExercise(this.def, [...this.primary], [...this.secondary], true);
@@ -161,20 +263,11 @@ export class Stage {
       const s = this.driver();
       this.t = s.t;
       this.intensity = s.intensity;
+      this.mirror = !!s.mirror;
     }
     if (this.def) {
-      this.man.root.position.set(0, 0, 0);
-      this.man.applyPose(lerpPose(this.def.a, this.def.b, this.t));
-      const a = this.anchorFn();
-      this.man.root.position.copy(this.anchorTarget).sub(a);
-      const ph = this.def.plantHands;
-      if (ph) {
-        for (const side of ['L', 'R'] as const) {
-          const anchorW = this.anchorTarget.clone();
-          const target = anchorW.add(this.handRel[side]);
-          this.man.solveArmIK(side, target, new THREE.Vector3(side === 'L' ? ph[0] : -ph[0], ph[1], ph[2]));
-        }
-      }
+      const b = this.mirror && this.def.alternate ? mirrorPose(this.def.b) : this.def.b;
+      this.solve(lerpPose(this.def.a, b, this.t), true);
     }
     this.man.setMuscles(this.primary, this.secondary, this.intensity, performance.now() / 1000);
     this.controls.update();

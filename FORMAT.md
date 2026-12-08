@@ -38,7 +38,17 @@ La ripetizione parte dalla posizione allungata se il primo movimento è `con`, d
 
 ## Id esercizi con animazione 3D
 
-`squat`, `pushup`, `curl`, `lateral_raise`, `plank`, `glute_bridge`, `lunge`, `crunch`
+| Categoria | Id |
+|---|---|
+| Gambe | `squat`, `sumo_squat`, `lunge`, `deadlift`, `glute_bridge`, `calf_raise` |
+| Spinta | `pushup`, `knee_pushup`, `shoulder_press`, `triceps_ext` |
+| Tirata | `pullup`, `bent_row`, `reverse_fly` |
+| Braccia e spalle | `curl`, `lateral_raise`, `front_raise` |
+| Core | `plank`, `side_plank`, `crunch`, `leg_raise`, `dead_bug`, `bird_dog`, `superman` |
+| Cardio | `jumping_jack`, `mountain_climber` |
+
+`lunge` lavora la gamba sinistra avanti. `dead_bug`, `bird_dog` e `mountain_climber` alternano automaticamente
+destra/sinistra a ogni ripetizione: per 10 per lato usa `reps` = 20.
 
 ## Id muscoli
 
