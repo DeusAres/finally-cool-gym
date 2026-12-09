@@ -3,110 +3,12 @@
 // (pochi draw call), gli oggetti animati/interattivi restano mesh separati.
 
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { toon, type Mannequin } from './mannequin';
+import type { Mannequin } from './mannequin';
+import { Batch, canvasTex, D, FOG, FONT, glow, group, H, M, mesh, rng, SAY, sprite, text, W, type V } from './gfx';
+import { installEggs } from './eggs';
 import { unlock } from '../achievements';
 
-export interface EggEvent { sfx?: string; msg?: string; ach?: string | false }
-type V = [number, number, number];
-
-const W = 15, D = 11, H = 6.5; // mezza larghezza, mezza profondità, altezza
-const FOG = 0x1f2440;
-const FONT = '"Press Start 2P", monospace';
-
-// ------------------------------------------------------------ util
-
-function rng(seed: number) {
-  return () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-}
-
-function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void) {
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  const g = c.getContext('2d')!;
-  g.imageSmoothingEnabled = false;
-  draw(g, w, h);
-  const t = new THREE.CanvasTexture(c);
-  t.magFilter = THREE.NearestFilter;
-  t.minFilter = THREE.NearestFilter;
-  t.generateMipmaps = false;
-  t.colorSpace = THREE.SRGBColorSpace;
-  const redraw = () => { g.clearRect(0, 0, w, h); draw(g, w, h); t.needsUpdate = true; };
-  // il font pixel può arrivare dopo: ridisegna quando è pronto
-  document.fonts?.ready.then(redraw);
-  return Object.assign(t, { redraw, ctx: g });
-}
-
-function text(g: CanvasRenderingContext2D, s: string, x: number, y: number, color: string, size = 8, align: CanvasTextAlign = 'left') {
-  g.font = `${size}px ${FONT}`;
-  g.textAlign = align;
-  g.textBaseline = 'top';
-  g.fillStyle = color;
-  g.fillText(s, x, y);
-}
-
-const mats = new Map<number, THREE.Material>();
-const M = (c: number) => { let m = mats.get(c); if (!m) { m = toon(c); mats.set(c, m); } return m; };
-const glow = (c: number) => new THREE.MeshBasicMaterial({ color: c, fog: false });
-
-/** Geometria statica raggruppata per colore, unita alla fine. */
-class Batch {
-  private parts = new Map<number, THREE.BufferGeometry[]>();
-  private o = new THREE.Object3D();
-
-  add(geo: THREE.BufferGeometry, color: number, pos: V, rot: V = [0, 0, 0], scale: V = [1, 1, 1]) {
-    this.o.position.set(...pos);
-    this.o.rotation.set(...rot);
-    this.o.scale.set(...scale);
-    this.o.updateMatrix();
-    const g = (geo.index ? geo : geo).clone().applyMatrix4(this.o.matrix);
-    let l = this.parts.get(color);
-    if (!l) { l = []; this.parts.set(color, l); }
-    l.push(g.index ? g : g);
-  }
-  box(size: V, pos: V, color: number, rot?: V) { this.add(new THREE.BoxGeometry(...size), color, pos, rot); }
-  cyl(r: number, h: number, pos: V, color: number, rot?: V, seg = 10, r2 = r) { this.add(new THREE.CylinderGeometry(r, r2, h, seg), color, pos, rot); }
-  ball(r: number, pos: V, color: number, scale?: V) { this.add(new THREE.SphereGeometry(r, 10, 8), color, pos, undefined, scale); }
-
-  build(parent: THREE.Object3D) {
-    for (const [color, list] of this.parts) {
-      const geo = mergeGeometries(list.map((g) => (g.index ? g.toNonIndexed() : g)), false);
-      if (!geo) continue;
-      const mesh = new THREE.Mesh(geo, M(color));
-      mesh.receiveShadow = true;
-      mesh.matrixAutoUpdate = false;
-      parent.add(mesh);
-    }
-    this.parts.clear();
-  }
-}
-
-function mesh(geo: THREE.BufferGeometry, mat: THREE.Material, pos: V, parent: THREE.Object3D, rot?: V) {
-  const m = new THREE.Mesh(geo, mat);
-  m.position.set(...pos);
-  if (rot) m.rotation.set(...rot);
-  parent.add(m);
-  return m;
-}
-
-function group(pos: V, parent: THREE.Object3D, rotY = 0) {
-  const g = new THREE.Group();
-  g.position.set(...pos);
-  g.rotation.y = rotY;
-  parent.add(g);
-  return g;
-}
-
-function sprite(tex: THREE.Texture, w: number, h: number) {
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
-  s.scale.set(w, h, 1);
-  return s;
-}
-
-const SAY = (list: string[]) => list[Math.floor(Math.random() * list.length)];
+export interface EggEvent { sfx?: string; msg?: string; ach?: string | false; notes?: [number, number, number][] }
 
 // ------------------------------------------------------------ palestra
 
@@ -114,27 +16,48 @@ interface Tween { t0: number; dur: number; fn: (p: number) => void; end?: () => 
 
 export class Gym {
   readonly root = new THREE.Group();
-  private now = new Date();
-  private time = 0;
-  private tweens: Tween[] = [];
-  private updaters: ((t: number, dt: number) => void)[] = [];
-  private party = false;
-  private partyLights: THREE.PointLight[] = [];
-  private hemi?: THREE.HemisphereLight;
-  private hemiBase = 1.1;
-  private ufoAt = -1;
-  private windowTaps: number[] = [];
-  private ev: Record<string, () => EggEvent> = {};
-  private lastEv = '';
-  private lamps: THREE.Mesh[] = [];
-  private starAt = -99;
-  private rainbowAt = -99;
-  private static active = new Set<Gym>();
+  now = new Date();
+  time = 0;
+  tweens: Tween[] = [];
+  updaters: ((t: number, dt: number) => void)[] = [];
+  party = false;
+  partyLights: THREE.PointLight[] = [];
+  hemi?: THREE.HemisphereLight;
+  hemiBase = 1.1;
+  ufoAt = -1;
+  windowTaps: number[] = [];
+  ev: Record<string, () => EggEvent> = {};
+  lastEv = '';
+  lamps: THREE.Mesh[] = [];
+  starAt = -99;
+  rainbowAt = -99;
+  static active = new Set<Gym>();
+  /** Ostacoli per la modalità esplora: rettangoli [x0, z0, x1, z1]. */
+  colliders: [number, number, number, number][] = [];
+  /** Zone che reagiscono quando il manichino ci entra (modalità esplora). */
+  zones: { x: number; z: number; r: number; enter: () => void; leave?: () => void; inside?: boolean }[] = [];
+  /** Parole segrete digitate da tastiera. */
+  words: Record<string, () => void> = {};
+  flags: Record<string, boolean> = {};
+  skyHooks: ((g: CanvasRenderingContext2D, t: number, w: number) => void)[] = [];
+  hourOverride: number | null = null;
+  /** Limiti camminabili (la stanza segreta li allarga). */
+  bounds = { minX: -W + 0.35, maxX: W - 0.35, minZ: -D + 0.35, maxZ: D - 0.35 };
+  onEmote?: (id: string) => void;
+  onJump?: () => void;
+  puff?: (pos: THREE.Vector3, color: number, n?: number, spread?: number, life?: number, up?: number) => void;
+  scene: THREE.Scene;
+  staffDoor?: THREE.Group;
+  cat?: THREE.Group;
+  catFur?: THREE.MeshToonMaterial;
+  wodTex?: THREE.CanvasTexture & { redraw: () => void };
 
-  private emit: (e: EggEvent) => void;
+  emit: (e: EggEvent) => void;
 
-  constructor(scene: THREE.Scene, private man: Mannequin, out: (e: EggEvent) => void) {
+  constructor(scene: THREE.Scene, readonly man: Mannequin, out: (e: EggEvent) => void) {
     this.emit = (e) => { if (e.ach) unlock(e.ach); out(e); };
+    this.scene = scene;
+    try { this.flags.autoOpen = parseInt(localStorage.getItem('fcg.reps') ?? '0') >= 100 && localStorage.getItem('fcg.doorSeen') === '1'; } catch { /* */ }
     scene.background = new THREE.Color(FOG);
     scene.fog = new THREE.Fog(FOG, 9, 34);
     scene.add(this.root);
@@ -152,6 +75,7 @@ export class Gym {
     this.lounge(b);
     this.walls(b);
     this.seasonal(b);
+    installEggs(this, b);
     b.build(this.root);
 
     Gym.active.add(this);
@@ -170,18 +94,19 @@ export class Gym {
   }
 
   dispose() { Gym.active.delete(this); }
+  ach(id: string) { unlock(id); }
 
-  private get hour() { return this.now.getHours() + this.now.getMinutes() / 60; }
-  private get month() { return this.now.getMonth() + 1; }
-  private get day() { return this.now.getDate(); }
-  private get night() { return this.hour < 6.5 || this.hour >= 20; }
+  get hour() { return this.hourOverride ?? this.now.getHours() + this.now.getMinutes() / 60; }
+  get month() { return this.now.getMonth() + 1; }
+  get day() { return this.now.getDate(); }
+  get night() { return this.hour < 6.5 || this.hour >= 20; }
 
-  private tween(dur: number, fn: (p: number) => void, end?: () => void) {
+  tween(dur: number, fn: (p: number) => void, end?: () => void) {
     this.tweens.push({ t0: this.time, dur, fn, end });
   }
 
   /** Rende "toccabile" un oggetto. */
-  private tappable(o: THREE.Object3D, fn: (p: THREE.Vector3) => void) {
+  tappable(o: THREE.Object3D, fn: (p: THREE.Vector3) => void) {
     o.userData.tap = fn;
     return o;
   }
@@ -207,7 +132,7 @@ export class Gym {
 
   // ---------------------------------------------------------- stanza
 
-  private room(b: Batch) {
+  room(b: Batch) {
     // pavimento in gomma a piastrelle (texture con mipmap "nearest" per non sfarfallare)
     const r = rng(7);
     const floorTex = canvasTex(32, 32, (g) => {
@@ -270,7 +195,7 @@ export class Gym {
 
   // ---------------------------------------------------------- zona pesi liberi (sinistra)
 
-  private freeWeights(b: Batch) {
+  freeWeights(b: Batch) {
     // specchi
     const mirrorTex = canvasTex(64, 32, (g, w, h) => {
       const ghost = this.hour >= 3 && this.hour < 4;
@@ -345,7 +270,7 @@ export class Gym {
     }
   }
 
-  private flatBench(b: Batch, pos: V, rotY: number) {
+  flatBench(b: Batch, pos: V, rotY: number) {
     const [x, , z] = pos;
     const c = Math.cos(rotY), s = Math.sin(rotY);
     const P = (lx: number, y: number, lz: number): V => [x + lx * c + lz * s, y, z - lx * s + lz * c];
@@ -358,7 +283,7 @@ export class Gym {
 
   // ---------------------------------------------------------- cardio (fondo, davanti alle finestre)
 
-  private cardio(b: Batch) {
+  cardio(b: Batch) {
     const beltTex = canvasTex(8, 16, (g) => { g.fillStyle = '#1a1c2c'; g.fillRect(0, 0, 8, 16); g.fillStyle = '#333c57'; for (let y = 0; y < 16; y += 4) g.fillRect(0, y, 8, 1); });
     beltTex.wrapS = beltTex.wrapT = THREE.RepeatWrapping;
     beltTex.repeat.set(1, 4);
@@ -416,7 +341,7 @@ export class Gym {
 
   // ---------------------------------------------------------- forza (destra)
 
-  private strength(b: Batch) {
+  strength(b: Batch) {
     for (const x of [9, 12]) {
       const z = -5.5 + 2.5;
       for (const dx of [-0.6, 0.6]) for (const dz of [-0.6, 0.6]) b.box([0.08, 2.4, 0.08], [x + dx, 1.2, z + dz], 0x333c57);
@@ -447,7 +372,7 @@ export class Gym {
 
   // ---------------------------------------------------------- funzionale
 
-  private functional(b: Batch) {
+  functional(b: Batch) {
     // sacco da boxe appeso
     const bag = group([5.5, H - 0.4, 6.2], this.root);
     mesh(new THREE.CylinderGeometry(0.005, 0.005, 2.6, 4), M(0x1a1c2c), [0, -1.3, 0], bag);
@@ -554,7 +479,7 @@ export class Gym {
 
   // ---------------------------------------------------------- zona relax, ingresso, servizi
 
-  private lounge(b: Batch) {
+  lounge(b: Batch) {
     // tappeto, divano, tavolino
     b.box([3.2, 0.015, 2.2], [-10.5, 0.008, 8.3], 0x257179);
     b.box([2.4, 0.4, 0.8], [-10.5, 0.2, 9.9], 0x5d275d);
@@ -567,7 +492,9 @@ export class Gym {
 
     // gatto che dorme sul divano
     const cat = group([-11.1, 0.52, 9.8], this.root, 0.4);
-    const fur = M(0xef7d57);
+    const fur = new THREE.MeshToonMaterial({ color: 0xef7d57 });
+    this.cat = cat;
+    this.catFur = fur;
     mesh(new THREE.SphereGeometry(0.16, 10, 8), fur, [0, 0.06, 0], cat).scale.set(1.2, 0.6, 0.9);
     const head = mesh(new THREE.SphereGeometry(0.09, 10, 8), fur, [0.17, 0.07, 0.05], cat);
     for (const sz of [-1, 1]) mesh(new THREE.ConeGeometry(0.035, 0.07, 4), fur, [0.19, 0.15, 0.05 + sz * 0.045], cat);
@@ -722,6 +649,7 @@ export class Gym {
     b.box([1.0, 2.4, 0.09], [-0.52, 1.2, D - 0.05], 0x257179);
     b.box([1.0, 2.4, 0.09], [0.52, 1.2, D - 0.05], 0x257179);
     const staff = group([W - 0.06, 0, -8.5], this.root, -Math.PI / 2);
+    this.staffDoor = staff;
     mesh(new THREE.BoxGeometry(0.9, 2.1, 0.05), M(0x566c86), [0, 1.05, 0], staff);
     const sTex = canvasTex(48, 16, (g) => { g.fillStyle = '#ffcd75'; g.fillRect(0, 0, 48, 16); text(g, 'STAFF', 24, 4, '#1a1c2c', 8, 'center'); });
     mesh(new THREE.PlaneGeometry(0.5, 0.17), new THREE.MeshBasicMaterial({ map: sTex }), [0, 1.65, 0.03], staff);
@@ -755,7 +683,7 @@ export class Gym {
     this.tappable(disco, () => this.setParty(!this.party));
   }
 
-  private setParty(on: boolean, silent = false) {
+  setParty(on: boolean, silent = false) {
     this.party = on;
     for (const l of this.partyLights) { l.visible = on; l.intensity = on ? 6 : 0; }
     if (this.hemi) this.hemi.intensity = on ? this.hemiBase * 0.45 : this.hemiBase;
@@ -796,7 +724,7 @@ export class Gym {
 
   // ---------------------------------------------------------- pareti: finestre, insegna, orologio, poster
 
-  private walls(b: Batch) {
+  walls(b: Batch) {
     // finestre sul fondo con il cielo dell'ora reale (un'unica tela divisa tra le finestre)
     const N = 5, ww = 3.6, wh = 3.2, wy = 3.2;
     const skyC = document.createElement('canvas');
@@ -845,6 +773,7 @@ export class Gym {
           if (p > 0.45 && p < 0.55) { sg.fillStyle = 'rgba(167,240,112,0.35)'; sg.fillRect(x - 2, y + 2, 5, 30 - y); }
         }
       }
+      for (const h of this.skyHooks) h(sg, t, skyC.width);
       // stella cadente / arcobaleno
       if (t - this.starAt < 1.6) {
         const p = (t - this.starAt) / 1.6, x = 30 + p * 110, y = 3 + p * 12;
@@ -1006,15 +935,33 @@ export class Gym {
     // lavagna con il WOD
     const wb = canvasTex(96, 56, (g) => {
       g.fillStyle = '#f4f4f4'; g.fillRect(0, 0, 96, 56);
-      text(g, 'WOD', 4, 4, '#b13e53', 8);
-      text(g, '10 SQUAT', 4, 18, '#3b5dc9', 6);
-      text(g, '10 PUSH-UP', 4, 27, '#3b5dc9', 6);
-      text(g, '1 SORRISO', 4, 36, '#38b764', 6);
+      const m = this.month, d = this.day, wd = this.now.getDay();
+      if (m === 3 && d === 14) {
+        text(g, 'PI DAY', 4, 4, '#b13e53', 8);
+        text(g, '3.14 SQUAT', 4, 18, '#3b5dc9', 6);
+        text(g, 'π x RIPETI', 4, 27, '#3b5dc9', 6);
+        text(g, 'TORTA OK', 4, 36, '#38b764', 6);
+      } else if (this.flags.secretWod) {
+        text(g, 'SEGRETO', 4, 4, '#5d275d', 8);
+        text(g, 'HAI LETTO', 4, 18, '#3b5dc9', 6);
+        text(g, 'LA LAVAGNA', 4, 27, '#3b5dc9', 6);
+        text(g, 'BRAVO :)', 4, 36, '#38b764', 6);
+      } else {
+        text(g, wd === 1 ? 'LUNEDI' : wd === 5 ? 'VENERDI' : 'WOD', 4, 4, '#b13e53', 8);
+        text(g, wd === 1 ? 'GIORNO' : '10 SQUAT', 4, 18, '#3b5dc9', 6);
+        text(g, wd === 1 ? 'DEL PETTO' : '10 PUSH-UP', 4, 27, '#3b5dc9', 6);
+        text(g, wd === 5 ? 'GAMBE? NO' : '1 SORRISO', 4, 36, '#38b764', 6);
+      }
       text(g, 'x5', 70, 46, '#1a1c2c', 6);
     });
+    this.wodTex = wb;
     const board = mesh(new THREE.PlaneGeometry(2.4, 1.4), new THREE.MeshBasicMaterial({ map: wb }), [W - 0.03, 1.9, -6.5], this.root, [0, -Math.PI / 2, 0]);
     b.box([0.04, 1.5, 2.5], [W - 0.02, 1.9, -6.5], 0x566c86);
-    this.tappable(board, () => this.emit({ msg: 'Il WOD di oggi. Il sorriso è obbligatorio.' }));
+    let boardTaps = 0;
+    this.tappable(board, () => {
+      if (++boardTaps === 10) { this.flags.secretWod = true; wb.redraw(); this.emit({ ach: 'wod', sfx: 'ding', msg: 'La lavagna aveva un altro messaggio.' }); }
+      else this.emit({ msg: 'Il WOD di oggi. Il sorriso è obbligatorio.' });
+    });
 
     // mensola con trofeo
     b.box([1.6, 0.05, 0.3], [-5, 2.6, -D + 0.15], 0x8b5a2b);
@@ -1050,7 +997,7 @@ export class Gym {
 
   // ---------------------------------------------------------- stagioni
 
-  private seasonal(b: Batch) {
+  seasonal(b: Batch) {
     const m = this.month, d = this.day;
     const xmas = (m === 12) || (m === 1 && d <= 6);
     if (xmas) {

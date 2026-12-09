@@ -5,7 +5,10 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Mannequin, PAL, toon, type MuscleId } from './mannequin';
 import { BENCH_H, lerpPose, mirrorPose, type ExerciseDef } from './exercises';
 import { Gym, type EggEvent } from './gym';
-import { IDLE, idleAt } from './idle';
+import { animPose, IDLE, idleAt, SPECIAL } from './idle';
+import { FreeController, type FreeInput } from './free';
+import { fallbackExercise } from './exercises';
+import { D, H, W } from './gfx';
 import { seen, unlock } from '../achievements';
 import type { Pose } from './mannequin';
 
@@ -55,6 +58,11 @@ export class Stage {
   private lastFrame = 0;
   private floorDumbbells: THREE.Group;
   private bottle: THREE.Object3D;
+  /** Modalità esplora. */
+  free: FreeController | null = null;
+  input: FreeInput = { x: 0, y: 0, run: false, jump: false };
+  private aura: THREE.PointLight;
+  private auraOn = false;
 
   /** pixel: dimensione di un "pixel" logico in px CSS (1 = risoluzione piena). */
   constructor(private host: HTMLElement, private pixel = 2) {
@@ -130,6 +138,8 @@ export class Stage {
     this.bench.visible = this.box.visible = false;
     this.scene.add(this.bench, this.box);
 
+    this.aura = new THREE.PointLight(0xffcd75, 0, 3, 1.5);
+    this.scene.add(this.aura);
     this.setupTaps(cv);
 
     this.scene.add(this.man.root);
@@ -398,15 +408,35 @@ export class Stage {
   private setupTaps(cv: HTMLCanvasElement) {
     let x0 = 0, y0 = 0, t0 = 0;
     const ray = new THREE.Raycaster();
-    cv.addEventListener('pointerdown', (e) => { x0 = e.clientX; y0 = e.clientY; t0 = performance.now(); });
-    cv.addEventListener('pointerup', (e) => {
-      if (Math.hypot(e.clientX - x0, e.clientY - y0) > 8 || performance.now() - t0 > 400) return;
+    let press = 0;
+    const pick = (e: PointerEvent) => {
       const r = cv.getBoundingClientRect();
       ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), this.camera);
       const shown = (o: THREE.Object3D) => { for (let p: THREE.Object3D | null = o; p; p = p.parent) if (!p.visible) return false; return true; };
-      const hit = ray.intersectObjects(this.scene.children, true).find((h) => shown(h.object));
+      return ray.intersectObjects(this.scene.children, true).find((h) => shown(h.object) && !(h.object instanceof THREE.Points));
+    };
+    cv.addEventListener('pointerdown', (e) => {
+      x0 = e.clientX; y0 = e.clientY; t0 = performance.now();
+      const hit = pick(e);
+      clearTimeout(press);
+      if (hit && this.man.owns(hit.object)) press = window.setTimeout(() => {
+        this.auraOn = !this.auraOn;
+        if (!this.auraOn) this.aura.intensity = 0;
+        this.gym.emit(this.auraOn ? { sfx: 'power', msg: 'Il manichino libera la sua aura!', ach: 'aura' } : { sfx: 'blip', msg: 'Aura spenta.' });
+      }, 1500);
+    });
+    cv.addEventListener('pointermove', (e) => { if (Math.hypot(e.clientX - x0, e.clientY - y0) > 8) clearTimeout(press); });
+    cv.addEventListener('pointerup', (e) => {
+      clearTimeout(press);
+      if (Math.hypot(e.clientX - x0, e.clientY - y0) > 8 || performance.now() - t0 > 400) return;
+      const hit = pick(e);
       if (!hit) return;
       if (this.man.owns(hit.object)) {
+        const part = this.man.partOf(hit.object) ?? '';
+        const nearHand = ['L', 'R'].some((s) => this.man.probeWorld('hand' + s, this.v3).distanceTo(hit.point) < 0.14);
+        if (nearHand) { this.gym.emit({ sfx: 'pop', msg: 'Batti cinque! ✋', ach: 'highfive' }); this.free?.playEmote('wave'); }
+        else if (part.startsWith('ank')) { this.gym.emit({ sfx: 'laugh', msg: 'Ih ih ih! Solletico!', ach: 'tickle' }); this.free?.playEmote('shake'); }
+        else if (part === 'spine' || part === 'pelvis') this.gym.emit({ sfx: 'pop', msg: 'Addominali di pixel, scolpiti a mano.', ach: 'abs' });
         const now = performance.now();
         this.headTaps = this.headTaps.filter((t) => now - t < 2500);
         this.headTaps.push(now);
@@ -435,7 +465,8 @@ export class Stage {
       this.idleW = THREE.MathUtils.clamp(this.idleW + Math.sign(target - this.idleW) * dt / 0.6, 0, 1);
       if (Math.abs(target - this.idleW) < 0.02) this.idleW = target;
     }
-    if (this.def) {
+    if (this.free) this.frameFree(dt);
+    else if (this.def) {
       const w = this.idleW * this.idleW * (3 - 2 * this.idleW);
       if (w < 1) {
         const b = this.mirror && this.def.alternate ? mirrorPose(this.def.b) : this.def.b;
@@ -444,7 +475,8 @@ export class Stage {
         if (w > 0) this.man.capture(this.snapA);
       }
       if (w > 0 && this.idle) {
-        const { pose, anim } = idleAt(this.idle.seed, this.idle.time, this.idle.celebrate);
+        const sp = this.idle.special ? SPECIAL[this.idle.special] : null;
+        const { pose, anim } = sp ? { pose: animPose(sp, this.idle.time), anim: sp } : idleAt(this.idle.seed, this.idle.time, this.idle.celebrate);
         this.solveIdle(pose);
         if (anim.id !== this.idleAnim && w > 0.9) {
           this.idleAnim = anim.id;
@@ -462,10 +494,68 @@ export class Stage {
       } else this.bottle.visible = false;
       this.putDown(w > 0.5);
     }
+    if (this.auraOn) {
+      this.aura.position.copy(this.man.probeWorld('belly', this.v1));
+      this.aura.intensity = 4 + Math.sin(now * 12) * 2;
+      if (Math.random() < 0.15) this.gym.puff?.(this.man.probeWorld('pelvis', this.v2).add(new THREE.Vector3((Math.random() - 0.5) * 0.5, 0, (Math.random() - 0.5) * 0.5)), 0xffcd75, 6, 0.3, 0.8, 3);
+    }
     this.gym.update(now, this.camera);
     this.man.setMuscles(this.primary, this.secondary, this.intensity * (1 - this.idleW * 0.7), now);
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Entra in modalità esplora: niente esercizio, il manichino si muove con l'input. */
+  setFree() {
+    const def = fallbackExercise('free', 'Esplora');
+    this.def = def;
+    this.primary = new Set();
+    this.secondary = new Set();
+    this.man.showProp('none');
+    for (const o of Object.values(this.props)) o.visible = false;
+    this.bands.forEach((b) => (b.visible = false));
+    this.mat.visible = this.bar.visible = this.bench.visible = this.box.visible = false;
+    this.free = new FreeController(this.gym, (id) => this.gym.ach(id), (msg, sfx) => this.gym.emit({ msg, sfx }));
+    this.gym.flags.free = true;
+    this.gym.onEmote = (id) => this.free?.playEmote(id);
+    this.gym.ach('free');
+    this.controls.maxDistance = 7;
+    this.controls.target.set(this.free.pos.x, 1.0, this.free.pos.y);
+    this.camera.position.set(this.free.pos.x + 1.2, 2.2, this.free.pos.y + 4.2);
+    this.controls.update();
+  }
+
+  private frameFree(dt: number) {
+    const f = this.free!;
+    const fwd = new THREE.Vector2(this.controls.target.x - this.camera.position.x, this.controls.target.z - this.camera.position.z);
+    if (fwd.lengthSq() < 1e-6) fwd.set(0, -1);
+    fwd.normalize();
+    const before = f.pos.clone();
+    const pose = f.update(dt, this.input, fwd);
+    this.input.jump = false;
+    const m = this.man;
+    m.root.position.set(f.pos.x, 0, f.pos.y);
+    m.applyPose(pose);
+    m.root.updateMatrixWorld(true);
+    if (f.seat !== null) m.root.position.y = f.seat - m.surfaceMinY(new Set(['pelvis']));
+    else m.root.position.y = (f.onBelt ? 0.16 : 0) - m.surfaceMinY() + f.jumpY;
+    m.root.updateMatrixWorld(true);
+    // la camera segue
+    const dx = f.pos.x - before.x, dz = f.pos.y - before.y;
+    this.camera.position.x += dx; this.camera.position.z += dz;
+    this.controls.target.x += dx; this.controls.target.z += dz;
+    const b = this.gym.bounds;
+    this.camera.position.x = THREE.MathUtils.clamp(this.camera.position.x, -W + 0.3, Math.max(W - 0.3, b.maxX));
+    this.camera.position.z = THREE.MathUtils.clamp(this.camera.position.z, -D + 0.3, D - 0.3);
+    this.camera.position.y = THREE.MathUtils.clamp(this.camera.position.y, 0.3, H - 0.4);
+    // il gatto (se convinto) segue
+    const cat = this.gym.cat;
+    if (cat && this.gym.flags.catFollow) {
+      const tx = f.pos.x - Math.sin(f.heading) * 0.9, tz = f.pos.y - Math.cos(f.heading) * 0.9;
+      const k = Math.min(1, dt * 2.5);
+      cat.position.x += (tx - cat.position.x) * k; cat.position.z += (tz - cat.position.z) * k; cat.position.y += (0.02 - cat.position.y) * k;
+      cat.rotation.y = Math.atan2(f.pos.x - cat.position.x, f.pos.y - cat.position.z) - Math.PI / 2;
+    }
   }
 
   /** Posa libera in piedi (o seduto) nel punto di riposo, appoggiata al pavimento. */
@@ -509,7 +599,7 @@ export class Stage {
 
 export { PAL };
 
-export interface IdleState { seed: number; time: number; celebrate?: boolean }
+export interface IdleState { seed: number; time: number; celebrate?: boolean; special?: string }
 
 function makeDumbbell() {
   const g = new THREE.Group();

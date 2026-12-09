@@ -174,3 +174,22 @@ code { color: var(--c4); }
 
 .modal { position: fixed; inset: 0; background: rgba(26, 28, 44, .8); display: grid; place-items: center; z-index: 20; padding: 16px; }
 .modal .panel { max-width: 420px; width: 100%; font-size: 24px; }
+
+/* ---------- esplora ---------- */
+.btn.big { font-size: 14px; padding: 16px; width: 100%; }
+.explore { position: fixed; inset: 0; display: grid; }
+.explore .stage { position: absolute; inset: 0; }
+.explore .stage .hint { display: none; }
+.free-top { position: absolute; left: 0; right: 0; top: 0; padding: calc(6px + env(safe-area-inset-top)) 8px 0; display: flex; gap: 8px; align-items: center; pointer-events: none; }
+.free-top > * { pointer-events: auto; }
+.free-help { text-shadow: 2px 2px 0 var(--c0); }
+@media (pointer: coarse) { .free-help { display: none; } }
+.joy { position: absolute; left: 22px; bottom: calc(22px + env(safe-area-inset-bottom)); width: 128px; height: 128px; border: 4px solid rgba(244,244,244,.35); background: rgba(26,28,44,.35); touch-action: none; display: grid; place-items: center; }
+.joy i { width: 48px; height: 48px; background: var(--c4); box-shadow: 4px 4px 0 var(--c0); pointer-events: none; }
+.free-btns { position: absolute; right: 18px; bottom: calc(22px + env(safe-area-inset-bottom)); display: flex; gap: 10px; align-items: flex-end; }
+.free-btns .btn { width: 64px; height: 64px; font-size: 22px; }
+
+/* ---------- ??? ---------- */
+body.crt::after { content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 9999;
+  background: repeating-linear-gradient(0deg, rgba(0,0,0,.28) 0 1px, transparent 1px 3px), radial-gradient(ellipse at center, transparent 60%, rgba(0,0,0,.45) 100%); }
+body.crt #app { filter: saturate(1.25) contrast(1.08); }

@@ -148,6 +148,7 @@ export class Mannequin {
   private skinMat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: GRAD });
   private paintKey = '';
   private gold = false;
+  rainbow = false;
   private tmpQ = new THREE.Quaternion();
   private tmpV = new THREE.Vector3();
   private bodyMat = toon(PAL.body);
@@ -459,6 +460,13 @@ export class Mannequin {
     return false;
   }
 
+  /** Nome del giunto a cui appartiene un mesh (pelvis, spine, chest, neck, shL, elL, hipL, knL, ankL…). */
+  partOf(o: THREE.Object3D): string | null {
+    const names = new Map<THREE.Object3D, string>([[this.pelvis, 'pelvis'], ...Object.entries(this.j).map(([k, v]) => [v, k] as [THREE.Object3D, string])]);
+    for (let p: THREE.Object3D | null = o; p; p = p.parent) { const n = names.get(p); if (n) return n; }
+    return null;
+  }
+
   /** Il mesh è (circa) la testa? */
   isHead(o: THREE.Object3D) {
     return o.parent?.parent === this.j.neck;
@@ -467,11 +475,12 @@ export class Mannequin {
   setMuscles(primary: Set<MuscleId>, secondary: Set<MuscleId>, intensity: number, time: number) {
     // pulsazione a 4 gradini (più "pixel art" e ricolora solo quando cambia)
     const step = Math.round((0.5 + 0.5 * Math.sin(time * 6)) * 3) / 3;
-    const key = [...primary].join() + '|' + [...secondary].join() + '|' + intensity.toFixed(2) + '|' + step;
+    const hue = this.rainbow ? Math.floor(time * 4) / 20 % 1 : -1;
+    const key = [...primary].join() + '|' + [...secondary].join() + '|' + intensity.toFixed(2) + '|' + step + '|' + hue;
     if (key === this.paintKey) return;
     this.paintKey = key;
     const skin = new THREE.Color(this.gold ? 0xffcd75 : PAL.body);
-    const cP = new THREE.Color(PAL.primary).lerp(new THREE.Color(PAL.primaryHot), intensity * step * 0.55);
+    const cP = hue >= 0 ? new THREE.Color().setHSL(hue, 0.75, 0.6) : new THREE.Color(PAL.primary).lerp(new THREE.Color(PAL.primaryHot), intensity * step * 0.55);
     const cache = new Map<string | null, THREE.Color>();
     const colorOf = (r: string | null) => {
       let c = cache.get(r);

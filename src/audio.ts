@@ -1,11 +1,12 @@
 // Suoni chiptune generati con Web Audio (nessun file audio) + voce di sistema.
 
 export type Sfx = 'tick' | 'go' | 'con' | 'ecc' | 'hold' | 'rest' | 'set' | 'done'
+  | 'gong' | 'laugh' | 'slip' | 'bubble' | 'fanfare' | 'blend' | 'crumple' | 'boing' | 'creak' | 'alarm' | 'pop' | 'strum' | 'ring' | 'zap' | 'snore'
   | 'squeak' | 'meow' | 'purr' | 'thud' | 'coin' | 'glug' | 'swish' | 'ding' | 'power' | 'disco' | 'buzz' | 'blip' | 'coo' | 'rawr' | 'ufo';
 
-type Note = [freq: number, at: number, dur: number, wave?: OscillatorType, vol?: number];
+export type Note = [freq: number, at: number, dur: number, wave?: OscillatorType, vol?: number];
 
-const N = (n: string): number => {
+export const N = (n: string): number => {
   // "C5", "G#4" -> Hz
   const m = n.match(/^([A-G])(#?)(\d)$/)!;
   const semis = { C: -9, D: -7, E: -5, F: -4, G: -2, A: 0, B: 2 }[m[1]]! + (m[2] ? 1 : 0) + (parseInt(m[3]) - 4) * 12;
@@ -25,6 +26,22 @@ const SFX: Record<Sfx, Note[]> = {
     [N('G#4'), 0.75, 0.3], [N('A#4'), 1.1, 0.3], [N('C5'), 1.45, 0.15], [N('A#4'), 1.62, 0.1], [N('C5'), 1.75, 0.6],
     [N('C3'), 0, 0.4, 'triangle', 1.2], [N('G#2'), 0.75, 0.3, 'triangle', 1.2], [N('A#2'), 1.1, 0.3, 'triangle', 1.2], [N('C3'), 1.45, 0.9, 'triangle', 1.2],
   ],
+  // effetti delle sorprese
+  gong: [[N('C2'), 0, 1.6, 'triangle', 1.2], [N('G2'), 0, 1.2, 'sine', 0.8], [N('C#3'), 0.01, 0.9, 'sawtooth', 0.15]],
+  laugh: [0, 1, 2, 3, 4].map((i) => [N('A5') - i * 40, i * 0.11, 0.07, 'square', 0.4] as Note),
+  slip: [[N('C6'), 0, 0.08, 'sawtooth', 0.3], [N('C5'), 0.08, 0.08, 'sawtooth', 0.3], [N('C4'), 0.16, 0.1, 'sawtooth', 0.3], [N('C2'), 0.3, 0.2, 'triangle', 1.3]],
+  bubble: [[N('C5'), 0, 0.04, 'sine', 0.8], [N('G5'), 0.06, 0.04, 'sine', 0.8], [N('E6'), 0.12, 0.05, 'sine', 0.8]],
+  fanfare: [[N('G4'), 0, 0.12], [N('C5'), 0.13, 0.12], [N('E5'), 0.26, 0.12], [N('G5'), 0.39, 0.25], [N('E5'), 0.66, 0.12], [N('G5'), 0.79, 0.5], [N('C3'), 0, 0.5, 'triangle', 1.2], [N('G2'), 0.66, 0.6, 'triangle', 1.2]],
+  blend: Array.from({ length: 14 }, (_, i) => [N('E3') + (i % 3) * 30, i * 0.05, 0.05, 'sawtooth', 0.3] as Note),
+  crumple: [[N('F6'), 0, 0.02, 'square', 0.2], [N('D6'), 0.03, 0.02, 'square', 0.2], [N('A5'), 0.07, 0.02, 'square', 0.2], [N('E6'), 0.1, 0.02, 'square', 0.2]],
+  boing: [[N('C4'), 0, 0.06, 'sine', 1], [N('G4'), 0.06, 0.06, 'sine', 1], [N('C5'), 0.12, 0.06, 'sine', 1], [N('G4'), 0.18, 0.1, 'sine', 1]],
+  creak: [[N('D3'), 0, 0.15, 'sawtooth', 0.25], [N('E3'), 0.15, 0.2, 'sawtooth', 0.25]],
+  alarm: Array.from({ length: 8 }, (_, i) => [i % 2 ? N('A5') : N('E5'), i * 0.2, 0.18, 'square', 0.5] as Note),
+  pop: [[N('C6'), 0, 0.03, 'square', 0.5]],
+  strum: [N('E3'), N('B3'), N('E4'), N('G#4'), N('B4'), N('E5')].map((f, i) => [f, i * 0.03, 0.8, 'triangle', 0.6] as Note),
+  ring: Array.from({ length: 12 }, (_, i) => [i % 2 ? N('E6') : N('C6'), i * 0.05, 0.05, 'square', 0.35] as Note),
+  zap: [[N('C7'), 0, 0.05, 'sawtooth', 0.3], [N('C6'), 0.05, 0.05, 'sawtooth', 0.3], [N('C5'), 0.1, 0.1, 'sawtooth', 0.3]],
+  snore: [[N('C2'), 0, 0.6, 'sawtooth', 0.25], [N('G2'), 0.8, 0.5, 'sine', 0.4]],
   // effetti della palestra
   squeak: [[N('C7'), 0, 0.04, 'square', 0.4], [N('E7'), 0.04, 0.05, 'square', 0.4], [N('C7'), 0.09, 0.04, 'square', 0.3]],
   meow: [[N('E5'), 0, 0.06, 'triangle', 0.9], [N('G5'), 0.06, 0.1, 'triangle', 0.9], [N('D5'), 0.16, 0.18, 'triangle', 0.8]],
@@ -65,8 +82,13 @@ export class AudioEngine {
   }
 
   play(name: Sfx, when = this.ctx.currentTime) {
+    if (SFX[name]) this.playNotes(SFX[name], when);
+  }
+
+  /** Sequenza di note libera (melodie delle sorprese). */
+  playNotes(notes: Note[], when = this.ctx.currentTime) {
     if (!this.sfxOn) return;
-    for (const [freq, at, dur, wave = 'square', vol = 0.6] of SFX[name]) {
+    for (const [freq, at, dur, wave = 'square', vol = 0.6] of notes) {
       const t = when + at;
       const osc = this.ctx.createOscillator();
       const g = this.ctx.createGain();

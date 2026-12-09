@@ -9,7 +9,7 @@ import { EXERCISES, fallbackExercise, type ExerciseDef } from './model/exercises
 import { MUSCLES, normalizeMuscle, type MuscleId } from './model/mannequin';
 import { Stage, type IdleState } from './model/stage';
 import { ACHIEVEMENTS, onUnlock, unlock, unlocked } from './achievements';
-import { watchSecretCode } from './model/gym';
+import { Gym, watchSecretCode } from './model/gym';
 import type { Sfx } from './audio';
 import { Player } from './player';
 import {
@@ -83,6 +83,7 @@ function makeStage(host: HTMLElement) {
   const st = new Stage(host);
   st.onEgg = (e) => {
     if (e.sfx) { audio.unlock(); audio.play(e.sfx as Sfx); }
+    if (e.notes) { audio.unlock(); audio.playNotes(e.notes); }
     if (e.msg) toast(e.msg);
   };
   return st;
@@ -128,10 +129,23 @@ function lifeDriver(stage: Stage) {
     if (pausedSince < 0) pausedSince = now;
     const pt = now - pausedSince;
     if (pt > 4) fire(`p${pausedSince}:${Math.floor((pt - 4) / 14)}`, Math.floor(pausedSince * 1000) + Math.floor(pt / 14));
+    if (pt > 300) {
+      if (!fired.has('zz')) { fired.add('zz'); audio.play('snore'); toast('Zzz…'); unlock('sleep'); }
+      return { seed: 1, time: pt - 300, special: 'sleep' };
+    }
     if (base) return { seed: base.seed, time: base.time + pt };
     return pt > 1.5 ? { seed: st.i * 7919 + 77, time: pt - 1.5 } : null;
   };
 }
+
+// parole segrete digitate ovunque (fuori dai campi di testo)
+let typed = '';
+window.addEventListener('keydown', (e) => {
+  if ((e.target as HTMLElement)?.closest?.('input,textarea') || e.key.length !== 1) return;
+  typed = (typed + e.key.toLowerCase()).slice(-16);
+  for (const g of Gym.active) for (const [w, fn] of Object.entries(g.words)) if (typed.endsWith(w)) { typed = ''; fn(); return; }
+});
+document.body.classList.toggle('crt', load('fcg.crt', false));
 
 watchSecretCode((on) => { audio.unlock(); audio.play('power'); toast(on ? '✦ MODALITÀ LEGGENDA ✦' : 'Di nuovo mortale.'); });
 
@@ -187,8 +201,10 @@ function home() {
         <rect x="5" y="4" width="14" height="2" fill="#94b0c2"/><rect x="19" y="0" width="3" height="10" fill="#ef7d57"/>
         <rect x="22" y="2" width="2" height="6" fill="#b13e53"/></svg>
       <h1>FINALLY<br>COOL GYM</h1>
-      <div class="sub">conta, scandisce e ti mostra come si fa</div>
+      <div class="sub" id="sub">${SUBS[Math.floor(Math.random() * SUBS.length)]}</div>
     </div>
+
+    <button class="btn go big" id="explore">▶ ESPLORA LA PALESTRA</button>
 
     <div class="panel stack">
       <h2>I TUOI PROGRAMMI</h2>
@@ -271,6 +287,23 @@ function home() {
     if (f) importCsv(await f.text(), f.name);
   };
 
+  let logoN = 0, logoT = 0, subN = 0;
+  $('.logo svg', el).addEventListener('click', () => {
+    const now = performance.now();
+    logoN = now - logoT < 600 ? logoN + 1 : 1; logoT = now;
+    if (logoN < 5) return;
+    logoN = 0;
+    const on = !document.body.classList.contains('crt');
+    document.body.classList.toggle('crt', on); save('fcg.crt', on);
+    audio.unlock(); audio.play(on ? 'power' : 'blip');
+    if (on) unlock('crt');
+  });
+  $('#sub', el).addEventListener('click', (e) => {
+    const t = e.currentTarget as HTMLElement;
+    t.textContent = SUBS[++subN % SUBS.length];
+    if (subN === 20) unlock('reader');
+  });
+
   el.onclick = (e) => {
     const t = (e.target as HTMLElement).closest('button');
     if (!t) return;
@@ -282,6 +315,7 @@ function home() {
     else if (t.id === 'format') formatView();
     else if (t.id === 'lib') libraryView();
     else if (t.id === 'ach') trophiesView();
+    else if (t.id === 'explore') freeView();
     else if (t.id === 's-ev') { settings.events = !settings.events; applySettings(); home(); }
     else if (t.id === 's-sfx') { settings.sfx = !settings.sfx; applySettings(); home(); }
     else if (t.id === 's-voice') { settings.voice = !settings.voice; applySettings(); home(); }
@@ -289,6 +323,104 @@ function home() {
     else if (t.id === 's-test') {
       audio.unlock().then(() => { audio.play('go'); setTimeout(() => voice.say('Uno, due, tre. Si parte!'), 400); });
     }
+  };
+}
+
+const SUBS = [
+  'conta, scandisce e ti mostra come si fa',
+  'il manichino non salta mai il leg day',
+  'ora con il 100% di pixel in più',
+  'nessun manichino è stato maltrattato',
+  'più ripetizioni, meno scuse',
+  'il recupero è sacro, il divano pure',
+  'testato su gatti (approvato)',
+  'la gravità è solo un suggerimento',
+  'qui dentro si suda in 8 bit',
+  'ogni rep conta. letteralmente.',
+  'il tuo personal trainer non ha un volto',
+  'polvere di magnesio non inclusa',
+  'scandito in tempo reale dal clock audio',
+  'contiene tracce di easter egg',
+  'carica un CSV, guadagna bicipiti',
+  'aperto 24/7, anche a Natale',
+  'le macchinette accettano monete immaginarie',
+  'il pavimento è stato lucidato ieri',
+  'alza, abbassa, ripeti',
+  'sì, il gatto ha un abbonamento',
+  'hai letto tutto? impressionante',
+];
+
+// ------------------------------------------------------------ ESPLORA
+
+function freeView() {
+  const el = mount(`
+  <div class="explore">
+    ${stageHtml()}
+    <div class="free-top">
+      <button class="btn warn icon" id="back" aria-label="Esci">✕</button>
+      <div class="muted small free-help">WASD/frecce · Shift corri · Spazio salta · E gesto · tocca gli oggetti</div>
+    </div>
+    <div class="joy" id="joy"><i></i></div>
+    <div class="free-btns">
+      <button class="btn icon" id="emote" aria-label="Gesto">☺</button>
+      <button class="btn go icon" id="jump" aria-label="Salta">⤒</button>
+    </div>
+  </div>`);
+  const stage = makeStage($('#stage', el));
+  stage.setFree();
+  audio.unlock();
+  const inp = stage.input;
+  const keys = new Set<string>();
+  const sync = () => {
+    const k = (...c: string[]) => c.some((x) => keys.has(x));
+    if (joyId >= 0) return;
+    inp.x = (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0);
+    inp.y = (k('KeyW', 'ArrowUp') ? 1 : 0) - (k('KeyS', 'ArrowDown') ? 1 : 0);
+    inp.run = k('ShiftLeft', 'ShiftRight');
+  };
+  const onDown = (e: KeyboardEvent) => {
+    if (e.repeat && e.code === 'Space') return;
+    if (e.code === 'Space') { e.preventDefault(); inp.jump = true; }
+    else if (e.code === 'KeyE') stage.free?.playEmote();
+    else if (e.code === 'Escape') home();
+    keys.add(e.code); sync();
+    if (e.code.startsWith('Arrow')) e.preventDefault();
+  };
+  const onUp = (e: KeyboardEvent) => { keys.delete(e.code); sync(); };
+  window.addEventListener('keydown', onDown);
+  window.addEventListener('keyup', onUp);
+
+  // joystick virtuale
+  const joy = $('#joy', el), knob = joy.firstElementChild as HTMLElement;
+  let joyId = -1;
+  const joyMove = (e: PointerEvent) => {
+    const r = joy.getBoundingClientRect();
+    const R = r.width / 2;
+    let dx = e.clientX - (r.left + R), dy = e.clientY - (r.top + R);
+    const l = Math.hypot(dx, dy);
+    if (l > R) { dx *= R / l; dy *= R / l; }
+    knob.style.transform = `translate(${dx}px, ${dy}px)`;
+    inp.x = dx / R; inp.y = -dy / R;
+    inp.run = l > R * 0.85;
+  };
+  joy.addEventListener('pointerdown', (e) => { joyId = e.pointerId; joy.setPointerCapture(e.pointerId); joyMove(e); e.stopPropagation(); });
+  joy.addEventListener('pointermove', (e) => { if (e.pointerId === joyId) joyMove(e); });
+  const joyEnd = (e: PointerEvent) => { if (e.pointerId !== joyId) return; joyId = -1; knob.style.transform = ''; inp.x = inp.y = 0; inp.run = false; sync(); };
+  joy.addEventListener('pointerup', joyEnd);
+  joy.addEventListener('pointercancel', joyEnd);
+
+  el.onclick = (e) => {
+    const t = (e.target as HTMLElement).closest('button');
+    if (!t) return;
+    if (t.id === 'back') home();
+    else if (t.id === 'jump') inp.jump = true;
+    else if (t.id === 'emote') stage.free?.playEmote();
+    else if (t.id === 'reset-view') stage.resetView();
+  };
+  cleanup = () => {
+    stage.dispose();
+    window.removeEventListener('keydown', onDown);
+    window.removeEventListener('keyup', onUp);
   };
 }
 
@@ -565,7 +697,21 @@ function workoutView(p: Program) {
     if (seg.kind === 'done') doneOverlay();
   };
 
-  player.onSegment = (_i, seg) => updateStatic(seg);
+  let lastRepKey = '';
+  player.onSegment = (_i, seg) => {
+    updateStatic(seg);
+    if (seg.kind === 'phase' && seg.phaseIdx === 0 && player.playing) {
+      const key = `${seg.ex}:${seg.set}:${seg.rep}`;
+      if (key !== lastRepKey) {
+        lastRepKey = key;
+        const n = load('fcg.reps', 0) + 1; save('fcg.reps', n);
+        if (n >= 100) unlock('reps100');
+        if (n >= 1000) unlock('reps1000');
+      }
+    }
+  };
+  let backN = 0;
+  const skipBack = () => { player.skip(-1); if (++backN === 10) unlock('timetravel'); };
 
   stage.driver = () => {
     const st = modelState(tl, player.pos);
@@ -594,7 +740,11 @@ function workoutView(p: Program) {
     await player.toggle();
     setPlayBtn();
   };
-  player.onEnd = () => { setPlayBtn(); wake?.release(); const n = load('fcg.done', 0) + 1; save('fcg.done', n); unlock('first'); if (n >= 10) unlock('ten'); };
+  player.onEnd = () => { setPlayBtn(); wake?.release(); const n = load('fcg.done', 0) + 1; save('fcg.done', n); unlock('first'); if (n >= 10) unlock('ten');
+    const h = new Date().getHours();
+    if (h < 5) unlock('owl'); else if (h < 7) unlock('dawn');
+    if (tl.duration >= 3600) unlock('marathon');
+  };
 
   // se il sistema sospende l'audio (chiamata, blocco schermo iOS) mettiamo in pausa davvero
   const onCtxState = () => { if (audio.ctx.state !== 'running' && player.playing) { player.pause(); setPlayBtn(); } };
@@ -603,7 +753,7 @@ function workoutView(p: Program) {
   const onKey = (e: KeyboardEvent) => {
     if (e.code === 'Space') { e.preventDefault(); toggle(); }
     else if (e.code === 'ArrowRight') player.skip(1);
-    else if (e.code === 'ArrowLeft') player.skip(-1);
+    else if (e.code === 'ArrowLeft') skipBack();
   };
   window.addEventListener('keydown', onKey);
 
@@ -617,7 +767,7 @@ function workoutView(p: Program) {
     const t = (e.target as HTMLElement).closest('button');
     if (!t) return;
     if (t.id === 'play') toggle();
-    else if (t.id === 'prev') player.skip(-1);
+    else if (t.id === 'prev') skipBack();
     else if (t.id === 'nextb') player.skip(1);
     else if (t.id === 'reset-view') stage.resetView();
     else if (t.id === 'sfx') { settings.sfx = !settings.sfx; applySettings(); t.className = `btn icon ${settings.sfx ? 'on' : 'ghost'}`; }

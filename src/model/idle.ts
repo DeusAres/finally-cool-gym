@@ -37,6 +37,21 @@ export const IDLE: IdleAnim[] = [
   { id: 'crouch', dur: 5.5, pose: (s, k) => P({ rootX: 28 * k, spine: 12 * k, hipFlex: 122 * k, kn: 132 * k, hipAbd: 18 * k, hipRot: 16 * k, shFlex: 38 * k, shAbd: 6 + 8 * k, el: 8 + 30 * k, neck: (-10 + 6 * S(s * 1.5)) * k, flatFeet: true }) },
 ];
 
+/** Animazioni speciali (non estratte a caso): reazioni e pose della modalità esplora. */
+export const SPECIAL: Record<string, IdleAnim & { seat?: number; hold?: boolean }> = {
+  slip: { id: 'slip', dur: 3.2, pose: (s) => { const f = sm(s / 0.35) * sm((3.2 - s) / 0.9); return P({ rootX: -88 * f, hipFlex: 50 * f, kn: 25 * f, shAbd: 6 + 70 * f, el: 8 + 30 * f, neck: 20 * f, ank: 20 * f }); } },
+  sofa: { id: 'sofa', dur: 1e9, hold: true, seat: 0.47, pose: (s) => P({ rootX: -12, hipFlex: 95, kn: 92, shAbd: 18, el: 25, shFlex: 10, neck: 4 * S(s * 0.7), flatFeet: true }) },
+  sleep: { id: 'sleep', dur: 1e9, hold: true, pose: (s) => P({ rootX: -90, rootZ: 0, hipFlex: 20, kn: 30, shAbdL: 20, shFlexR: 150, elR: 100, el: 20, neck: 10 + 2 * S(s * 1.2), spine: 2 * S(s * 1.2) }) },
+  jump: { id: 'jump', dur: 1, pose: () => P({ hipFlex: 35, kn: 60, shFlex: 150, shAbd: 25, el: 15, ank: 25 }) },
+};
+
+/** Posa di un'animazione specifica al tempo s (con inviluppo d'ingresso/uscita). */
+export function animPose(a: IdleAnim & { hold?: boolean }, s: number): Pose {
+  const k = a.hold ? sm(s / 0.8) : sm(s / 0.8) * sm((a.dur - s) / 0.8);
+  return lerpPose(STAND, a.pose(s, 1), k);
+}
+export const STAND_POSE = STAND;
+
 function rng(seed: number) {
   let x = (seed * 2654435761) >>> 0 || 1;
   return () => { x ^= x << 13; x >>>= 0; x ^= x >> 17; x ^= x << 5; x >>>= 0; return x / 4294967296; };
