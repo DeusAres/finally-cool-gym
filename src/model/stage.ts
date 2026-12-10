@@ -150,7 +150,7 @@ export class Stage {
     this.controls.dampingFactor = 0.12;
     this.controls.minDistance = 1.6;
     this.controls.maxDistance = 9.5;
-    this.controls.maxPolarAngle = Math.PI * 0.495;
+    this.controls.maxPolarAngle = Math.PI * 0.72; // si può guardare anche verso il soffitto
 
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
@@ -501,8 +501,42 @@ export class Stage {
     }
     this.gym.update(now, this.camera);
     this.man.setMuscles(this.primary, this.secondary, this.intensity * (1 - this.idleW * 0.7), now);
-    this.controls.update();
+    this.updateCamera();
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Offset camera→target scelto dall'utente (mai accorciato dalle collisioni). */
+  private camOff = new THREE.Vector3();
+  private camShown = new THREE.Vector3();
+  private camPulled = false;
+
+  /**
+   * OrbitControls + "braccio" della camera: se la posizione voluta esce dalla stanza la camera
+   * viene avvicinata solo per il render; al frame dopo si riparte dalla distanza voluta, così
+   * appena c'è spazio torna indietro da sola.
+   */
+  private updateCamera() {
+    const c = this.camera, t = this.controls.target;
+    if (this.camPulled && c.position.distanceToSquared(this.camShown) < 1e-8) c.position.copy(t).add(this.camOff);
+    this.controls.update();
+    this.camOff.subVectors(c.position, t);
+    const k = this.camLimit(t, this.camOff);
+    this.camPulled = k < 1;
+    if (this.camPulled) c.position.copy(t).addScaledVector(this.camOff, k);
+    this.camShown.copy(c.position);
+  }
+
+  private camLimit(t: THREE.Vector3, off: THREE.Vector3) {
+    const m = 0.25;
+    const maxX = t.x > W - 0.6 ? this.gym.bounds.maxX + 0.3 : W;
+    const lo = [-W + m, 0.2, -D + m], hi = [maxX - m, H - 0.3, D - m];
+    let k = 1;
+    for (let i = 0; i < 3; i++) {
+      const o = off.getComponent(i), p = t.getComponent(i);
+      if (o > 1e-6) k = Math.min(k, (hi[i] - p) / o);
+      else if (o < -1e-6) k = Math.min(k, (lo[i] - p) / o);
+    }
+    return THREE.MathUtils.clamp(k, 0.05, 1);
   }
 
   /** Entra in modalità esplora: niente esercizio, il manichino si muove con l'input. */
@@ -520,16 +554,18 @@ export class Stage {
     this.gym.onEmote = (id) => this.free?.playEmote(id);
     this.gym.ach('free');
     this.controls.maxDistance = 7;
-    this.controls.target.set(this.free.pos.x, 1.0, this.free.pos.y);
-    this.camera.position.set(this.free.pos.x + 1.2, 2.2, this.free.pos.y + 4.2);
+    this.controls.maxPolarAngle = Math.PI * 0.82;
+    this.controls.target.set(this.free.pos.x, 1.25, this.free.pos.y);
+    this.camera.position.set(this.free.pos.x + 1.2, 2.3, this.free.pos.y + 4.2);
+    this.camPulled = false;
     this.controls.update();
   }
 
   private frameFree(dt: number) {
     const f = this.free!;
-    const fwd = new THREE.Vector2(this.controls.target.x - this.camera.position.x, this.controls.target.z - this.camera.position.z);
-    if (fwd.lengthSq() < 1e-6) fwd.set(0, -1);
-    fwd.normalize();
+    // direzione "avanti" dall'azimut della camera: stabile anche se la camera è vicina o sopra la testa
+    const az = this.controls.getAzimuthalAngle();
+    const fwd = new THREE.Vector2(-Math.sin(az), -Math.cos(az));
     const before = f.pos.clone();
     const pose = f.update(dt, this.input, fwd);
     this.input.jump = false;
@@ -543,11 +579,8 @@ export class Stage {
     // la camera segue
     const dx = f.pos.x - before.x, dz = f.pos.y - before.y;
     this.camera.position.x += dx; this.camera.position.z += dz;
+    this.camShown.x += dx; this.camShown.z += dz;
     this.controls.target.x += dx; this.controls.target.z += dz;
-    const b = this.gym.bounds;
-    this.camera.position.x = THREE.MathUtils.clamp(this.camera.position.x, -W + 0.3, Math.max(W - 0.3, b.maxX));
-    this.camera.position.z = THREE.MathUtils.clamp(this.camera.position.z, -D + 0.3, D - 0.3);
-    this.camera.position.y = THREE.MathUtils.clamp(this.camera.position.y, 0.3, H - 0.4);
     // il gatto (se convinto) segue
     const cat = this.gym.cat;
     if (cat && this.gym.flags.catFollow) {

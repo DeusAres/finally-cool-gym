@@ -80,7 +80,7 @@ export function installEggs(g: Gym, b: Batch) {
 
   // ---------------------------------------------------------- piccoli oggetti
   // pollo di gomma sulla rastrelliera
-  const chicken = group([-13.7, 1.13, -5.6], root, 1.2);
+  const chicken = group([-14.0, 0.97, -5.92], root, 0);
   mesh(new THREE.SphereGeometry(0.05, 8, 6), M(0xffcd75), [0, 0.05, 0], chicken).scale.set(1, 1, 1.6);
   mesh(new THREE.SphereGeometry(0.03, 8, 6), M(0xffcd75), [0, 0.11, 0.06], chicken);
   mesh(new THREE.BoxGeometry(0.02, 0.03, 0.01), M(0xb13e53), [0, 0.15, 0.06], chicken);
@@ -114,7 +114,7 @@ export function installEggs(g: Gym, b: Batch) {
   g.tappable(cactus, () => say('Non abbracciare. Punge come un burpee.', 'pop', 'cactus'));
 
   // pulsante rosso sotto il bancone
-  const btn = mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.02, 8), glow(0xb13e53), [10.5, 0.85, 7.99], root, [Math.PI / 2, 0, 0]);
+  const btn = mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.02, 8), glow(0xb13e53), [10.5, 0.85, 8.09], root, [Math.PI / 2, 0, 0]);
   const alarmLight = new THREE.PointLight(0xb13e53, 0, 30, 1);
   alarmLight.position.set(0, 4, 0);
   root.add(alarmLight);
@@ -225,14 +225,14 @@ export function installEggs(g: Gym, b: Batch) {
   });
 
   // ragno nell'angolo
-  const spider = group([-W + 0.4, H - 0.4, -D + 0.4], root);
+  const spider = group([-W + 0.4, H, -D + 0.4], root);
   const thread = mesh(new THREE.CylinderGeometry(0.003, 0.003, 1, 3), M(0xf4f4f4), [0, 0, 0], spider);
   const sp = mesh(new THREE.SphereGeometry(0.05, 6, 5), M(0x1a1c2c), [0, 0, 0], spider);
   for (let i = 0; i < 4; i++) for (const sx of [-1, 1]) mesh(new THREE.BoxGeometry(0.09, 0.006, 0.006), M(0x1a1c2c), [sx * 0.06, 0, -0.03 + i * 0.02], sp, [0, 0, sx * 0.5]);
-  let drop = 0.1;
+  let drop = 0.5;
   const setDrop = (d: number) => { sp.position.y = -d; thread.scale.y = Math.max(0.01, d); thread.position.y = -d / 2; };
   setDrop(drop);
-  g.tappable(spider, () => { const a = drop; const bb = drop > 1 ? 0.1 : 3.5; g.tween(2, (p) => { drop = a + (bb - a) * p; setDrop(drop); }); say(bb > 1 ? 'Il coinquilino scende a salutare.' : 'Torna su a fare pull-up.', 'creak', 'spider'); });
+  g.tappable(spider, () => { const a = drop; const bb = drop > 1 ? 0.5 : 3.9; g.tween(2, (p) => { drop = a + (bb - a) * p; setDrop(drop); }); say(bb > 1 ? 'Il coinquilino scende a salutare.' : 'Torna su a fare pull-up.', 'creak', 'spider'); });
 
   // monetina sotto il divano, secondo calzino sul cabinato
   const coin = mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.006, 10), glow(0xffcd75), [-9.6, 0.01, 10.45], root);
@@ -293,7 +293,7 @@ export function installEggs(g: Gym, b: Batch) {
   g.tappable(chalk, () => { puff(new THREE.Vector3(10.4, 0.6, -1.6), 0xf4f4f4, 50, 0.8); say('Mani pronte per il bilanciere.', 'pop', 'chalk'); });
 
   // occhiali da sole sul porta-dischi
-  const glasses = group([14, 1.28, -0.5], root);
+  const glasses = group([14, 1.218, -0.5], root);
   const glassGeo = new THREE.BoxGeometry(0.06, 0.035, 0.01);
   for (const sx of [-1, 1]) mesh(glassGeo, M(0x1a1c2c), [sx * 0.04, 0, 0], glasses);
   mesh(new THREE.BoxGeometry(0.03, 0.008, 0.01), M(0x1a1c2c), [0, 0.01, 0], glasses);
@@ -387,6 +387,7 @@ export function installEggs(g: Gym, b: Batch) {
   const bike = group([12.8, 2.6, -D + 0.25], root);
   for (const sx of [-1, 1]) mesh(new THREE.TorusGeometry(0.3, 0.025, 4, 16), M(0x1a1c2c), [sx * 0.5, 0, 0], bike);
   mesh(new THREE.BoxGeometry(0.9, 0.04, 0.04), M(0xb13e53), [0, 0.1, 0], bike, [0, 0, 0.2]);
+  for (const sx of [-1, 1]) mesh(new THREE.BoxGeometry(0.04, 0.04, 0.26), M(0x566c86), [sx * 0.5, 0.31, -0.12], bike);
   g.tappable(bike, () => say('Una bici appesa in palestra. Ironia.', 'ring', 'bike'));
 
   // skateboard
@@ -407,12 +408,12 @@ export function installEggs(g: Gym, b: Batch) {
   const gong = group([-0.6, 0, -6.6], root);
   for (const sx of [-1, 1]) mesh(new THREE.BoxGeometry(0.06, 1.6, 0.06), M(0x8b5a2b), [sx * 0.55, 0.8, 0], gong);
   mesh(new THREE.BoxGeometry(1.2, 0.06, 0.06), M(0x8b5a2b), [0, 1.6, 0], gong);
-  const disc = mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.03, 18), M(0xffcd75), [0, 1.05, 0], gong, [Math.PI / 2, 0, 0]);
+  const disc = mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.03, 18), M(0xffcd75), [0, 1.15, 0], gong, [Math.PI / 2, 0, 0]);
   col(-1.25, -6.75, 0.05, -6.45);
   g.tappable(gong, () => { g.tween(1.5, (p) => (disc.rotation.z = Math.sin(p * 40) * 0.1 * (1 - p))); say('GONNNG. Fine del recupero (forse).', 'gong', 'gong'); });
 
   // messaggio in bottiglia sul davanzale
-  const mb = group([-6.6, 1.72, -D + 0.2], root, 0.4);
+  const mb = group([-6.6, 1.65, -D + 0.2], root, 0.4);
   mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.16, 8), new THREE.MeshToonMaterial({ color: 0x38b764, transparent: true, opacity: 0.7 }), [0, 0.04, 0], mb, [0, 0, Math.PI / 2]);
   mesh(new THREE.BoxGeometry(0.06, 0.02, 0.02), M(0xf4f4f4), [0, 0.04, 0], mb);
   g.tappable(mb, () => say('"Chi trova questo messaggio deve fare 5 squat. Grazie. — Il manichino"', 'pop', 'bottle'));

@@ -190,6 +190,7 @@ export class Gym {
     const lampGeo = new THREE.BoxGeometry(2.4, 0.06, 0.5);
     for (const x of [-11.2, -3.75, 3.75, 11.2]) for (const z of [-8.2, -2.7, 2.7, 8.2]) {
       this.lamps.push(mesh(lampGeo, lamp, [x, H - 0.53, z], this.root));
+      for (const dx of [-1, 1]) b.cyl(0.006, 0.5, [x + dx, H - 0.25, z], 0x1a1c2c, undefined, 3);
     }
   }
 
@@ -235,6 +236,8 @@ export class Gym {
       for (const z of [-6, 4]) b.box([0.08, y, 0.08], [x, y / 2, z], 0x333c57);
     }
     // il manubrio impossibile
+    b.box([0.34, 0.95, 0.44], [-W + 0.95, 0.475, 4.6], 0x5d275d);
+    b.box([0.4, 0.04, 0.5], [-W + 0.95, 0.93, 4.6], 0xffcd75);
     const gold = group([-W + 0.95, 1.06, 4.6], this.root);
     const gm = M(0xffcd75);
     mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.3, 6), gm, [0, 0, 0], gold, [Math.PI / 2, 0, 0]);
@@ -308,14 +311,14 @@ export class Gym {
       this.tappable(scr, () => this.emit({ sfx: 'blip', msg: SAY(['Ritmo: lumaca motivata.', 'Hai corso 42,2 km. Quasi.', 'Pausa idratazione? Pausa idratazione.']) }));
       if (i === hamsterAt) {
         // un piccolo ospite che corre sul tapis roulant
-        const h = group([x, 0.2, z + 0.2], this.root);
+        const h = group([x, 0.18, z + 0.2], this.root);
         mesh(new THREE.SphereGeometry(0.06, 8, 6), M(0xef7d57), [0, 0.04, 0], h).scale.set(1, 0.8, 1.4);
         mesh(new THREE.SphereGeometry(0.04, 8, 6), M(0xef7d57), [0, 0.07, -0.07], h);
         mesh(new THREE.SphereGeometry(0.035, 6, 5), M(0xf4f4f4), [0, 0.03, 0.02], h).scale.set(1, 0.7, 1.2);
         for (const sx of [-1, 1]) mesh(new THREE.SphereGeometry(0.015, 5, 4), M(0xef7d57), [sx * 0.03, 0.11, -0.06], h);
         h.rotation.y = Math.PI;
         let speed = 1;
-        this.updaters.push((t) => { h.position.y = 0.2 + Math.abs(Math.sin(t * 14 * speed)) * 0.02; });
+        this.updaters.push((t) => { h.position.y = 0.18 + Math.abs(Math.sin(t * 14 * speed)) * 0.02; });
         this.ev.hamster = () => { speed = 3.2; this.tween(8, () => {}, () => (speed = 1)); return { sfx: 'squeak', msg: 'Il criceto sul tapis roulant è partito a tutta velocità!' }; };
         this.tappable(h, () => {
           speed = speed > 1 ? 1 : 2.2;
@@ -335,8 +338,9 @@ export class Gym {
       b.cyl(0.25, 0.06, [x, 0.3, -8.6], 0x3b5dc9, [0, 0, Math.PI / 2], 12);
     }
     b.box([0.25, 0.1, 2.4], [10, 0.12, -9], 0x566c86);
-    b.cyl(0.3, 0.25, [10, 0.35, -10.1], 0x333c57, [0, 0, Math.PI / 2], 14);
-    b.box([0.35, 0.08, 0.35], [10, 0.25, -8.6], 0x1a1c2c);
+    for (const z of [-7.95, -9.95]) b.box([0.5, 0.07, 0.1], [10, 0.035, z], 0x333c57);
+    b.cyl(0.3, 0.25, [10, 0.31, -10.1], 0x333c57, [0, 0, Math.PI / 2], 14);
+    b.box([0.35, 0.08, 0.35], [10, 0.21, -8.6], 0x1a1c2c);
   }
 
   // ---------------------------------------------------------- forza (destra)
@@ -356,14 +360,17 @@ export class Gym {
     b.cyl(0.03, 1.2, [14, 0.6, -0.5], 0x333c57);
     b.box([0.6, 0.04, 0.6], [14, 0.02, -0.5], 0x333c57);
     for (let i = 0; i < 4; i++) {
+      b.cyl(0.012, 0.26, [14, 0.32 + i * 0.25, -0.5], 0x566c86, [0, 0, Math.PI / 2], 6);
       for (const sx of [-1, 1]) b.cyl(0.2 - i * 0.03, 0.05, [14 + sx * 0.1, 0.32 + i * 0.25, -0.5], [0xb13e53, 0x3b5dc9, 0xffcd75, 0x38b764][i], [0, 0, Math.PI / 2], 12);
     }
     // macchina ai cavi
     b.box([0.1, 2.5, 0.1], [14, 1.25, 2.4], 0x333c57);
     b.box([0.1, 2.5, 0.1], [14, 1.25, 3.6], 0x333c57);
     b.box([0.1, 0.1, 1.3], [14, 2.5, 3], 0x333c57);
+    b.box([0.5, 0.04, 1.3], [14, 0.02, 3], 0x333c57);
+    for (const dz of [-0.12, 0.12]) b.cyl(0.01, 2.45, [14, 1.25, 3 + dz], 0x94b0c2, undefined, 4);
     for (let i = 0; i < 12; i++) b.box([0.22, 0.06, 0.3], [14, 0.1 + i * 0.065, 3], i % 2 ? 0x566c86 : 0x333c57);
-    b.cyl(0.006, 1.6, [13.8, 1.7, 3], 0x1a1c2c);
+    b.cyl(0.006, 1.62, [14, 1.65, 3], 0x1a1c2c, undefined, 3);
 
     // banco pesi olimpico (pedana)
     b.box([2.4, 0.05, 2.4], [11, 0.025, 1.5], 0xc28a52);
@@ -375,7 +382,7 @@ export class Gym {
   functional(b: Batch) {
     // sacco da boxe appeso
     const bag = group([5.5, H - 0.4, 6.2], this.root);
-    mesh(new THREE.CylinderGeometry(0.005, 0.005, 2.6, 4), M(0x1a1c2c), [0, -1.3, 0], bag);
+    mesh(new THREE.CylinderGeometry(0.005, 0.005, 3.0, 4), M(0x1a1c2c), [0, -1.1, 0], bag);
     mesh(new THREE.CylinderGeometry(0.2, 0.2, 1.2, 12), M(0xb13e53), [0, -3.2, 0], bag);
     mesh(new THREE.CylinderGeometry(0.205, 0.205, 0.1, 12), M(0x1a1c2c), [0, -2.65, 0], bag);
     let bagV = 0, bagA = 0;
@@ -390,7 +397,7 @@ export class Gym {
     // anelli e corda
     const rings = group([2.2, H - 0.4, -6], this.root);
     for (const sx of [-1, 1]) {
-      mesh(new THREE.CylinderGeometry(0.01, 0.01, 3.6, 4), M(0xc28a52), [sx * 0.25, -1.8, 0], rings);
+      mesh(new THREE.CylinderGeometry(0.01, 0.01, 4.0, 4), M(0xc28a52), [sx * 0.25, -1.6, 0], rings);
       mesh(new THREE.TorusGeometry(0.11, 0.016, 5, 14), M(0x8b5a2b), [sx * 0.25, -3.7, 0], rings);
     }
     let rV = 0, rA = 0;
@@ -829,7 +836,7 @@ export class Gym {
       drawSky(t);
     });
     // piccione sul davanzale
-    const pig = group([2.6, wy - wh / 2 + 0.05, -D + 0.2], this.root);
+    const pig = group([5.2, wy - wh / 2 + 0.05, -D + 0.2], this.root);
     const pm = M(0x94b0c2);
     mesh(new THREE.SphereGeometry(0.06, 8, 6), pm, [0, 0.06, 0], pig).scale.set(1.5, 1, 1);
     mesh(new THREE.SphereGeometry(0.035, 8, 6), M(0x566c86), [0.08, 0.12, 0], pig);
@@ -838,7 +845,7 @@ export class Gym {
     this.updaters.push((t) => {
       if (pigAway > t) { pig.visible = false; return; }
       pig.visible = true;
-      pig.position.x = 2.6 + Math.sin(t * 0.3) * 1.2;
+      pig.position.x = 5.2 + Math.sin(t * 0.3) * 1.4;
       pig.rotation.y = Math.cos(t * 0.3) > 0 ? 0 : Math.PI;
       pig.children[1].position.y = 0.12 + (Math.floor(t * 4) % 2) * 0.012;
     });
@@ -847,7 +854,7 @@ export class Gym {
       const fly = pig.clone();
       this.root.add(fly);
       fly.visible = true;
-      const from = new THREE.Vector3(2.6, 1.8, -D + 0.3), to = new THREE.Vector3(-6, 3.5, D - 1);
+      const from = new THREE.Vector3(5.2, 1.8, -D + 0.3), to = new THREE.Vector3(-6, 3.5, D - 1);
       fly.rotation.y = Math.atan2(-(to.z - from.z), to.x - from.x);
       this.tween(5, (p) => {
         fly.position.lerpVectors(from, to, p);
