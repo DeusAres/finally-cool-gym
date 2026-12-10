@@ -46,6 +46,12 @@ export class Gym {
   onEmote?: (id: string) => void;
   onJump?: () => void;
   frontDoors: THREE.Mesh[] = [];
+  /** Esplora: posizione del manichino (x, z), camera, aree per il braccio della camera, sedute. */
+  player?: THREE.Vector2;
+  cam?: THREE.Camera;
+  regions: { x0: number; x1: number; z0: number; z1: number; y1: number }[] = [];
+  seats: { x0: number; z0: number; x1: number; z1: number; seat: number; heading: number; x: number; z: number; emote: string; ach?: string; msg?: string }[] = [];
+  exitDoor?: THREE.Object3D;
   puff?: (pos: THREE.Vector3, color: number, n?: number, spread?: number, life?: number, up?: number) => void;
   scene: THREE.Scene;
   staffDoor?: THREE.Group;
@@ -118,7 +124,8 @@ export class Gym {
     }
   }
 
-  update(t: number, _cam: THREE.Camera) {
+  update(t: number, cam: THREE.Camera) {
+    this.cam = cam;
     const dt = this.time ? Math.min(0.1, t - this.time) : 0;
     this.time = t;
     if (!new URLSearchParams(location.search).get('date')) this.now = new Date();

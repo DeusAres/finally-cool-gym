@@ -11,7 +11,7 @@ con i muscoli coinvolti evidenziati. Nessun server: i programmi arrivano da file
 - **39 movimenti** a corpo libero e con attrezzi (manubri, kettlebell, bilanciere, elastico, palla medica, panca, box, sbarra)
 - **Palestra open space** arredata attorno al manichino, con il cielo dell'ora reale alle finestre (qualcosa reagisce al tocco)
 - **Recuperi e pause vivi**: il manichino posa l'attrezzo e fa cose sue, in palestra capitano eventi a sorpresa (disattivabili)
-- **Esplora**: dalla home giri liberamente per la palestra in terza persona (joystick su touch; WASD/frecce, Shift corri, Spazio salta, E gesto su PC)
+- **Esplora**: dalla home giri liberamente in terza persona (joystick su touch; WASD/frecce, Shift corri, Spazio salta, E gesto su PC): palestra, parco con le sbarre da calisthenics e casa open space
 - **Trofei** nascosti: si vede solo la sagoma finché non li sblocchi
 - **Modalità studio**: solo modello in loop, con velocità ×0.5, per imparare il movimento prima di iniziare
 - **Import CSV** (anche più programmi per file), salvataggio in locale, recuperi tra ripetizioni/serie/esercizi
@@ -47,6 +47,7 @@ Il deploy è automatico a ogni push su `main`: il workflow compila e pubblica `d
 | `src/model/gfx.ts` | helper grafici condivisi (materiali, batch, testi) |
 | `src/model/eggs.ts` | ??? |
 | `src/model/free.ts` | modalità esplora: movimento, collisioni, salti |
+| `src/model/outdoor.ts` | parco e casa (solo in esplora) |
 | `src/model/idle.ts` | animazioni del manichino a riposo |
 | `src/achievements.ts` | trofei |
 | `src/main.ts` | schermate e UI |

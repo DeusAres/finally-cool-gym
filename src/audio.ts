@@ -2,7 +2,8 @@
 
 export type Sfx = 'tick' | 'go' | 'con' | 'ecc' | 'hold' | 'rest' | 'set' | 'done'
   | 'gong' | 'laugh' | 'slip' | 'bubble' | 'fanfare' | 'blend' | 'crumple' | 'boing' | 'creak' | 'alarm' | 'pop' | 'strum' | 'ring' | 'zap' | 'snore'
-  | 'squeak' | 'meow' | 'purr' | 'thud' | 'coin' | 'glug' | 'swish' | 'ding' | 'power' | 'disco' | 'buzz' | 'blip' | 'coo' | 'rawr' | 'ufo';
+  | 'squeak' | 'meow' | 'purr' | 'thud' | 'coin' | 'glug' | 'swish' | 'ding' | 'power' | 'disco' | 'buzz' | 'blip' | 'coo' | 'rawr' | 'ufo'
+  | 'bark' | 'splash' | 'dingdong' | 'whir';
 
 export type Note = [freq: number, at: number, dur: number, wave?: OscillatorType, vol?: number];
 
@@ -60,6 +61,10 @@ const SFX: Record<Sfx, Note[]> = {
   blip: [[N('A5'), 0, 0.05, 'square', 0.4]],
   coo: [[N('E4'), 0, 0.12, 'sine', 1], [N('C4'), 0.14, 0.18, 'sine', 1]],
   rawr: [[N('A2'), 0, 0.1, 'sawtooth', 0.5], [N('F2'), 0.1, 0.12, 'sawtooth', 0.5], [N('D2'), 0.22, 0.2, 'sawtooth', 0.5]],
+  bark: [[N('A3'), 0, 0.07, 'square', 0.9], [N('E3'), 0.05, 0.08, 'sawtooth', 0.7], [N('A3'), 0.22, 0.07, 'square', 0.9], [N('E3'), 0.27, 0.08, 'sawtooth', 0.7]],
+  splash: Array.from({ length: 10 }, (_, i) => [N('C6') * (1.4 - i * 0.07) + (i % 3) * 90, i * 0.025, 0.05, 'triangle', 0.5 - i * 0.03] as Note),
+  dingdong: [[N('E5'), 0, 0.45, 'sine', 1], [N('C5'), 0.45, 0.7, 'sine', 1]],
+  whir: Array.from({ length: 12 }, (_, i) => [N('C3') * (1 + (i % 2) * 0.06), i * 0.07, 0.07, 'sawtooth', 0.35] as Note),
   ufo: Array.from({ length: 16 }, (_, i) => [N('C5') * Math.pow(2, Math.sin(i * 0.9) * 0.5), i * 0.06, 0.06, 'sine', 0.8] as Note),
 };
 

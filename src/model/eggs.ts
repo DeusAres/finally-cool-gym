@@ -473,6 +473,7 @@ export function installEggs(g: Gym, b: Batch) {
 
   // porta d'ingresso
   const exitDoor = mesh(new THREE.BoxGeometry(2.0, 2.4, 0.05), new THREE.MeshBasicMaterial({ visible: false }), [0, 1.2, D - 0.1], root);
+  g.exitDoor = exitDoor;
   g.tappable(exitDoor, () => say(SAY(['Uscire? Prima finisci la serie.', 'La porta è chiusa dall\'interno. Dall\'allenamento.', 'Fuori piove. (Forse.)']), 'creak', 'exit'));
 
   // ---------------------------------------------------------- stanza segreta dietro la porta dello staff

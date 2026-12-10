@@ -7,6 +7,7 @@ import { BENCH_H, lerpPose, mirrorPose, type ExerciseDef } from './exercises';
 import { Gym, type EggEvent } from './gym';
 import { animPose, IDLE, idleAt, SPECIAL } from './idle';
 import { FreeController, type FreeInput } from './free';
+import { installOutdoor } from './outdoor';
 import { fallbackExercise } from './exercises';
 import { D, H, W } from './gfx';
 import { seen, unlock } from '../achievements';
@@ -60,6 +61,7 @@ export class Stage {
   private bottle: THREE.Object3D;
   /** Modalità esplora. */
   free: FreeController | null = null;
+  private freeLast: THREE.Vector2 | null = null;
   input: FreeInput = { x: 0, y: 0, run: false, jump: false };
   private aura: THREE.PointLight;
   private auraOn = false;
@@ -528,8 +530,10 @@ export class Stage {
 
   private camLimit(t: THREE.Vector3, off: THREE.Vector3) {
     const m = 0.25;
+    const r = this.gym.regions.find((q) => t.x >= q.x0 && t.x <= q.x1 && t.z >= q.z0 && t.z <= q.z1);
     const maxX = t.x > W - 0.6 ? this.gym.bounds.maxX + 0.3 : W;
-    const lo = [-W + m, 0.2, -D + m], hi = [maxX - m, H - 0.3, D - m];
+    const lo = r ? [r.x0 + m, 0.2, r.z0 + m] : [-W + m, 0.2, -D + m];
+    const hi = r ? [r.x1 - m, r.y1 - 0.3, r.z1 - m] : [maxX - m, H - 0.3, D - m];
     let k = 1;
     for (let i = 0; i < 3; i++) {
       const o = off.getComponent(i), p = t.getComponent(i);
@@ -553,6 +557,7 @@ export class Stage {
     this.gym.flags.free = true;
     this.gym.onEmote = (id) => this.free?.playEmote(id);
     this.gym.ach('free');
+    installOutdoor(this.gym);
     this.controls.maxDistance = 7;
     this.controls.maxPolarAngle = Math.PI * 0.82;
     this.controls.target.set(this.free.pos.x, 1.25, this.free.pos.y);
@@ -566,8 +571,10 @@ export class Stage {
     // direzione "avanti" dall'azimut della camera: stabile anche se la camera è vicina o sopra la testa
     const az = this.controls.getAzimuthalAngle();
     const fwd = new THREE.Vector2(-Math.sin(az), -Math.cos(az));
-    const before = f.pos.clone();
+    // la camera segue lo spostamento dall'ultimo frame (anche teletrasporti)
+    const before = this.freeLast ?? f.pos.clone();
     const pose = f.update(dt, this.input, fwd);
+    this.freeLast = f.pos.clone();
     this.input.jump = false;
     const m = this.man;
     m.root.position.set(f.pos.x, 0, f.pos.y);

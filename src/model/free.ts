@@ -32,6 +32,7 @@ export class FreeController {
   private sofaT = 0;
 
   constructor(private gym: Gym, private ach: (id: string) => void, private say: (msg: string, sfx?: string) => void) {
+    gym.player = this.pos;
     try { this.dist = parseFloat(localStorage.getItem('fcg.dist') ?? '0') || 0; this.jumps = parseInt(localStorage.getItem('fcg.jumps') ?? '0') || 0; } catch { /* */ }
   }
 
@@ -43,8 +44,12 @@ export class FreeController {
     if (name === 'dance' && this.gym.party && this.pos.length() < 1.5) this.ach('dancefloor');
   }
 
+  private last = new THREE.Vector2(NaN, NaN);
+
   update(dt: number, inp: FreeInput, camFwd: THREE.Vector2): Pose {
     const g = this.gym;
+    // teletrasporto (pos cambiata da fuori): ci si alza e si riparte da fermi
+    if (this.last.distanceTo(this.pos) > 1.5) { this.seat = null; this.emote = null; this.speed = 0; this.sofaT = 0; }
     // direzione desiderata relativa alla camera
     const right = new THREE.Vector2(-camFwd.y, camFwd.x);
     const dir = camFwd.clone().multiplyScalar(inp.y).addScaledVector(right, inp.x);
@@ -69,6 +74,7 @@ export class FreeController {
     }
     this.pos.add(step);
     this.collide();
+    this.last.copy(this.pos);
     if (this.speed > 0.2) { this.dist += step.length(); if (this.dist >= 1000) this.ach('km'); }
 
     // salto
@@ -94,17 +100,27 @@ export class FreeController {
       if (!inside && z.inside) z.leave?.();
       z.inside = inside;
     }
-    if (Math.abs(px) > 12.5 && Math.abs(pz) > 8.3) { this.corners.add(`${Math.sign(px)}${Math.sign(pz)}`); if (this.corners.size >= 4) this.ach('corners'); }
+    if (Math.abs(px) > 12.5 && Math.abs(pz) > 8.3 && Math.abs(pz) < 11 && Math.abs(px) < 15) { this.corners.add(`${Math.sign(px)}${Math.sign(pz)}`); if (this.corners.size >= 4) this.ach('corners'); }
     if (px < -13.2 && pz < -6.3 && pz > -8.2) { if (!g.flags.mirrorSeen) { g.flags.mirrorSeen = true; this.say('Chi è quel figo nello specchio?', 'zap'); this.ach('mirror'); } } else g.flags.mirrorSeen = false;
     // divano: fermo davanti al divano per un attimo = ci si siede
     const nearSofa = px > -11.6 && px < -9.4 && pz > 8.9 && pz < 9.5;
-    this.sofaT = nearSofa && this.speed < 0.1 ? this.sofaT + dt : 0;
+    const spot = g.seats.find((s) => px > s.x0 && px < s.x1 && pz > s.z0 && pz < s.z1);
+    this.sofaT = (nearSofa || spot) && this.speed < 0.1 && !this.airborne ? this.sofaT + dt : 0;
     if (this.sofaT > 0.8 && this.seat === null) {
-      this.seat = SPECIAL.sofa.seat!;
-      this.heading = Math.PI;
-      this.pos.y = 9.75;
-      this.emote = { id: 'sofa', t: 0, special: true };
-      this.ach('sofa');
+      if (spot) {
+        this.seat = spot.seat;
+        this.heading = spot.heading;
+        this.pos.set(spot.x, spot.z);
+        this.emote = { id: spot.emote, t: 0, special: spot.emote in SPECIAL };
+        if (spot.ach) this.ach(spot.ach);
+        if (spot.msg) this.say(spot.msg);
+      } else {
+        this.seat = SPECIAL.sofa.seat!;
+        this.heading = Math.PI;
+        this.pos.y = 9.75;
+        this.emote = { id: 'sofa', t: 0, special: true };
+        this.ach('sofa');
+      }
     }
 
     try { localStorage.setItem('fcg.dist', String(Math.round(this.dist))); localStorage.setItem('fcg.jumps', String(this.jumps)); } catch { /* */ }
@@ -122,7 +138,7 @@ export class FreeController {
       const a = this.emote.special ? SPECIAL[this.emote.id] : IDLE.find((x) => x.id === this.emote!.id)!;
       if (!a || this.emote.t > a.dur) { this.emote = null; pose = STAND_POSE; }
       else pose = animPose(a, this.emote.t);
-      if (this.emote?.id !== 'sofa') this.seat = null;
+      if (!this.emote || !SPECIAL[this.emote.id]?.hold) this.seat = null;
     } else if (amp > 0.02) {
       const sw = Math.sin(this.phase), cw = Math.cos(this.phase);
       pose = P({
