@@ -51,12 +51,16 @@ function mount(html: string): HTMLElement {
   return app;
 }
 
+const toasts = document.createElement('div');
+toasts.className = 'toasts';
+document.body.appendChild(toasts);
 function toast(msg: string, cls = '') {
   const t = document.createElement('div');
   t.className = 'toast ' + cls;
   t.textContent = msg;
-  document.body.appendChild(t);
-  setTimeout(() => t.remove(), 2200);
+  toasts.appendChild(t);
+  while (toasts.children.length > 3) toasts.firstElementChild!.remove();
+  setTimeout(() => t.remove(), cls === 'ach' ? 3200 : 2200);
 }
 
 /** Dialog di conferma in-app (confirm() è bloccato in alcuni contesti, es. iframe sandbox). */

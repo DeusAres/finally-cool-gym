@@ -219,7 +219,7 @@ export class Stage {
     this.placeFurniture(def);
     // dove si mette a riposare: accanto a panca/box, altrimenti al centro
     this.idleSpot.set(0, 0);
-    if (def.furniture) this.idleSpot.set(this.furnitureBox.max.x + 0.45, (this.furnitureBox.min.z + this.furnitureBox.max.z) / 2);
+    if (def.furniture) this.idleSpot.set(this.furnitureBox.max.x + 0.75, (this.furnitureBox.min.z + this.furnitureBox.max.z) / 2);
 
     if (resetView) {
       const box = new THREE.Box3();
@@ -598,7 +598,9 @@ export class Stage {
     m.applyPose(pose);
     m.root.updateMatrixWorld(true);
     const v = this.v2;
+    // ancora: a metà fra piedi e testa, così anche da sdraiato resta nel punto di riposo
     const a = m.probeWorld('heelL').add(m.probeWorld('heelR', v)).add(m.probeWorld('toeL', v)).add(m.probeWorld('toeR', v)).multiplyScalar(0.25);
+    a.lerp(m.probeWorld('head', v), 0.5);
     m.root.position.set(this.idleSpot.x - a.x, 0, this.idleSpot.y - a.z);
     m.root.updateMatrixWorld(true);
     m.root.position.y = this.floorY - m.surfaceMinY() + (pose.liftY ?? 0) / 100;
@@ -615,7 +617,7 @@ export class Stage {
     this.floorDumbbells.position.set(x + 0.38, this.floorY, z + 0.15);
     this.bands.forEach((b, i) => (b.visible = !down && !!def.band && i < def.band.length));
     if (!down) return;
-    if (p === 'barbell') { this.props.barbell.position.set(x, this.floorY + 0.2, z + 0.6); this.props.barbell.quaternion.identity(); }
+    if (p === 'barbell') { this.props.barbell.position.set(def.furniture ? this.furnitureBox.min.x - 0.45 : x + 0.75, this.floorY + 0.2, z); this.props.barbell.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2); }
     if (p === 'kettlebell' || p === 'kettlebell-goblet') { this.props.kettlebell.position.set(x + 0.4, this.floorY + 0.28, z + 0.2); this.props.kettlebell.quaternion.identity(); }
     if (p === 'medball') this.props.medball.position.set(x + 0.4, this.floorY + 0.12, z + 0.25);
   }
@@ -625,7 +627,19 @@ export class Stage {
     this.gym.dispose();
     this.ro.disconnect();
     this.controls.dispose();
+    // libera GPU: geometrie, materiali, texture e il contesto stesso (il browser ne tiene pochi attivi)
+    const mats = new Set<THREE.Material>();
+    this.scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      m.geometry?.dispose();
+      if (m.material) (Array.isArray(m.material) ? m.material : [m.material]).forEach((x) => mats.add(x));
+    });
+    for (const m of mats) {
+      for (const v of Object.values(m)) if (v instanceof THREE.Texture) v.dispose();
+      m.dispose();
+    }
     this.renderer.dispose();
+    this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
   }
 }

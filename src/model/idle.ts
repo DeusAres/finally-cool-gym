@@ -50,7 +50,7 @@ export function animPose(a: IdleAnim & { hold?: boolean }, s: number): Pose {
   const k = a.hold ? sm(s / 0.8) : sm(s / 0.8) * sm((a.dur - s) / 0.8);
   return lerpPose(STAND, a.pose(s, 1), k);
 }
-export const STAND_POSE = STAND;
+export const STAND_POSE: Readonly<Pose> = STAND;
 
 function rng(seed: number) {
   let x = (seed * 2654435761) >>> 0 || 1;

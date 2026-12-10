@@ -67,7 +67,7 @@ export function installEggs(g: Gym, b: Batch) {
 
   // ---------------------------------------------------------- ostacoli dell'arredo esistente
   for (const x of [-7.5, 7.5]) for (const z of [-5.5, 5.5]) col(x - 0.45, z - 0.45, x + 0.45, z + 0.45);
-  col(-14.5, -6.3, -13.3, 4.3); col(-14.6, 5.0, -13.9, 9.9); col(-15, 7.3, -14.3, 8.2);
+  col(-14.5, -6.3, -13.3, 4.3); col(-14.25, 4.35, -13.75, 4.85); col(-14.6, 5.0, -13.9, 9.9); col(-15, 7.3, -14.3, 8.2);
   col(-10.65, -4.2, -9.35, -3.8); col(-10.65, 0.3, -9.35, 0.7);
   for (const x of [-6, -3, 0, 3, 6]) { col(x - 0.45, -10.4, x + 0.45, -9.95); col(x - 0.45, -9.95, x - 0.3, -8.3); col(x + 0.3, -9.95, x + 0.45, -8.3); }
   col(-13.0, -9.7, -10.7, -8.3); col(9.8, -10.3, 10.2, -7.8);
@@ -192,6 +192,7 @@ export function installEggs(g: Gym, b: Batch) {
 
   // estintore, pronto soccorso
   const ext = group([6.9, 0, -4.9], root);
+  col(6.78, -5.02, 7.02, -4.78);
   mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.5, 8), M(0xb13e53), [0, 0.25, 0], ext);
   mesh(new THREE.BoxGeometry(0.05, 0.06, 0.12), M(0x1a1c2c), [0, 0.53, 0.03], ext);
   g.tappable(ext, () => { puff(new THREE.Vector3(6.9, 0.6, -4.8), 0xf4f4f4, 60, 1.2); say('In caso di allenamento troppo infuocato.', 'zap', 'extinguisher'); });
@@ -330,6 +331,7 @@ export function installEggs(g: Gym, b: Batch) {
 
   // chitarra
   const guitar = group([-12.05, 0.02, 9.55], root, 0.3);
+  col(-12.25, 9.35, -11.85, 9.75);
   mesh(new THREE.SphereGeometry(0.18, 10, 8), M(0x8b5a2b), [0, 0.2, 0], guitar).scale.set(1, 1, 0.35);
   mesh(new THREE.BoxGeometry(0.05, 0.55, 0.03), M(0x5d275d), [0, 0.6, 0], guitar);
   guitar.rotation.x = -0.2;
@@ -401,7 +403,7 @@ export function installEggs(g: Gym, b: Batch) {
   mesh(new THREE.TorusGeometry(0.45, 0.17, 6, 14), M(0x1a1c2c), [0, 0.17, 0], tire, [Math.PI / 2, 0, 0]);
   b.box([0.05, 0.9, 0.05], [-2.4, 0.45, 7.4], 0x8b5a2b, [0, 0, 0.3]);
   b.box([0.12, 0.12, 0.25], [-2.27, 0.05, 7.4], 0x333c57);
-  col(-3.7, 7.1, -2.7, 8.1);
+  col(-3.7, 7.1, -2.15, 8.1);
   g.tappable(tire, () => { hop(tire, 0.3, 0.5); say('BONK. Il pneumatico rimbalza.', 'boing', 'tire'); });
 
   // gong

@@ -137,8 +137,8 @@ export class FreeController {
     } else if (this.stillT > 4) {
       pose = idleAt(Math.floor(this.pos.x * 100), this.stillT - 4).pose;
     } else pose = STAND_POSE;
-    pose.rootY = (pose.rootY ?? 0) + THREE.MathUtils.radToDeg(this.heading);
-    return pose;
+    // copia: STAND_POSE e le pose dell'idle sono condivise, mutarle accumulerebbe la rotazione
+    return { ...pose, rootY: (pose.rootY ?? 0) + THREE.MathUtils.radToDeg(this.heading) };
   }
 
   private collide() {

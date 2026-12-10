@@ -163,14 +163,15 @@ table.spec td, table.spec th { border-bottom: 2px solid var(--c15); padding: 4px
 table.spec th { font-family: var(--pixel-font); font-size: 8px; color: var(--c13); }
 code { color: var(--c4); }
 
-.toast.ach { bottom: 84px; background: var(--c7); }
+.toast.ach { background: var(--c7); }
 .ach-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px; margin-top: 12px; }
 .ach { background: var(--c14); box-shadow: 0 0 0 3px var(--c0); padding: 10px 4px; text-align: center; }
 .ach .ic { font-size: 34px; line-height: 1.2; }
 .ach .nm { font-size: 18px; margin-top: 4px; }
 .ach.locked .ic { filter: brightness(0) contrast(1); opacity: .6; }
 .ach.locked .nm { opacity: .5; }
-.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--c1); padding: 10px 14px; font-size: 20px; z-index: 10; box-shadow: 0 0 0 4px var(--c0); }
+.toasts { position: fixed; left: 50%; top: calc(64px + env(safe-area-inset-top)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); display: flex; flex-direction: column; align-items: center; gap: 10px; z-index: 10; pointer-events: none; }
+.toast { background: var(--c1); padding: 10px 14px; font-size: 20px; box-shadow: 0 0 0 4px var(--c0); text-align: center; }
 
 .modal { position: fixed; inset: 0; background: rgba(26, 28, 44, .8); display: grid; place-items: center; z-index: 20; padding: 16px; }
 .modal .panel { max-width: 420px; width: 100%; font-size: 24px; }
