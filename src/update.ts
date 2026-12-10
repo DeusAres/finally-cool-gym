@@ -17,7 +17,7 @@ export function versionLabel() {
 }
 
 export function setupUpdates(isBusy: () => boolean) {
-  if (!__PWA__ || !('serviceWorker' in navigator)) return;
+  if (!__PWA__ || import.meta.env.DEV || !('serviceWorker' in navigator)) return;
   if (location.protocol !== 'https:' && location.hostname !== 'localhost') return;
   const sw = navigator.serviceWorker;
   const hadController = !!sw.controller;
@@ -47,7 +47,8 @@ export function setupUpdates(isBusy: () => boolean) {
       const r = await fetch(`version.txt?t=${Date.now()}`, { cache: 'no-store' });
       if (!r.ok) return;
       const id = (await r.text()).trim();
-      if (!id || id === __BUILD_ID__) return;
+      // solo un id valido (un 404 riscritto in index.html non deve sembrare una versione nuova)
+      if (!/^\d+\.\d+\.\d+-\d{8}T\d{6}Z$/.test(id) || id === __BUILD_ID__) return;
       await reg?.update().catch(() => {});
       let tried: string | null = null;
       try { tried = sessionStorage.getItem(RELOAD_KEY); } catch { /* storage bloccato */ }
