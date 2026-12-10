@@ -45,6 +45,7 @@ export class Gym {
   bounds = { minX: -W + 0.35, maxX: W - 0.35, minZ: -D + 0.35, maxZ: D - 0.35 };
   onEmote?: (id: string) => void;
   onJump?: () => void;
+  frontDoors: THREE.Mesh[] = [];
   puff?: (pos: THREE.Vector3, color: number, n?: number, spread?: number, life?: number, up?: number) => void;
   scene: THREE.Scene;
   staffDoor?: THREE.Group;
@@ -162,14 +163,22 @@ export class Gym {
 
     // pareti, soffitto, battiscopa
     b.box([W * 2, H, 0.3], [0, H / 2, -D - 0.15], 0x4a5470);
-    b.box([W * 2, H, 0.3], [0, H / 2, D + 0.15], 0x4a5470);
+    // parete d'ingresso con il vano della porta (x ±1.1, h 2.6)
+    b.box([W - 1.1, H, 0.3], [-(W + 1.1) / 2, H / 2, D + 0.15], 0x4a5470);
+    b.box([W - 1.1, H, 0.3], [(W + 1.1) / 2, H / 2, D + 0.15], 0x4a5470);
+    b.box([2.2, H - 2.6, 0.3], [0, 2.6 + (H - 2.6) / 2, D + 0.15], 0x4a5470);
     b.box([0.3, H, D * 2], [-W - 0.15, H / 2, 0], 0x515c7a);
-    b.box([0.3, H, D * 2], [W + 0.15, H / 2, 0], 0x515c7a);
+    // parete destra con il vano della porta staff (z -8.95..-8.05, h 2.1)
+    b.box([0.3, H, D - 8.95], [W + 0.15, H / 2, (-D - 8.95) / 2], 0x515c7a);
+    b.box([0.3, H, D + 8.05], [W + 0.15, H / 2, (D - 8.05) / 2], 0x515c7a);
+    b.box([0.3, H - 2.1, 0.9], [W + 0.15, 2.1 + (H - 2.1) / 2, -8.5], 0x515c7a);
+    b.box([0.32, 0.05, 0.9], [W + 0.15, -0.02, -8.5], 0x5d275d);
     b.box([W * 2, 0.3, D * 2], [0, H + 0.15, 0], 0x1a1c2c);
     b.box([W * 2, 1.1, 0.05], [0, 0.55, -D + 0.02], 0x333c57);
-    b.box([0.05, 1.1, D * 2], [W - 0.02, 0.55, 0], 0x333c57);
+    b.box([0.05, 1.1, D - 8.95], [W - 0.02, 0.55, (-D - 8.95) / 2], 0x333c57);
+    b.box([0.05, 1.1, D + 8.05], [W - 0.02, 0.55, (D - 8.05) / 2], 0x333c57);
     b.box([0.05, 1.1, D * 2], [-W + 0.02, 0.55, 0], 0x333c57);
-    b.box([W * 2, 1.1, 0.05], [0, 0.55, D - 0.02], 0x333c57);
+    for (const s of [-1, 1]) b.box([W - 1.1, 1.1, 0.05], [s * (W + 1.1) / 2, 0.55, D - 0.02], 0x333c57);
 
     // pilastri e travi
     for (const x of [-7.5, 7.5]) for (const z of [-5.5, 5.5]) {
@@ -180,7 +189,7 @@ export class Gym {
     for (const x of [-7.5, 0, 7.5]) b.box([0.4, 0.5, D * 2], [x, H - 0.25, 0], 0x333c57);
     for (const z of [-5.5, 5.5]) b.box([W * 2, 0.5, 0.4], [0, H - 0.25, z], 0x333c57);
     // condotti dell'aria
-    for (const x of [-11, 11]) {
+    for (const x of [-13.2, 13.2]) {
       b.cyl(0.35, D * 2, [x, H - 0.7, 0], 0x94b0c2, [Math.PI / 2, 0, 0], 12);
       for (let z = -9; z <= 9; z += 3) b.cyl(0.38, 0.08, [x, H - 0.7, z], 0x566c86, [Math.PI / 2, 0, 0], 12);
     }
@@ -209,12 +218,12 @@ export class Gym {
         g.fillStyle = '#1a1c2c'; g.fillRect(38, 12, 1, 2); g.fillRect(41, 12, 1, 2);
       }
     });
-    const mirror = mesh(new THREE.PlaneGeometry(14, 2.6), new THREE.MeshBasicMaterial({ map: mirrorTex }), [-W + 0.04, 1.75, -1], this.root, [0, Math.PI / 2, 0]);
+    const mirror = mesh(new THREE.PlaneGeometry(14, 2.6), new THREE.MeshBasicMaterial({ map: mirrorTex }), [-W + 0.125, 1.75, -1], this.root, [0, Math.PI / 2, 0]);
     this.tappable(mirror, () => {
       const ghost = this.hour >= 3 && this.hour < 4;
       this.emit(ghost ? { ach: 'ghost', sfx: 'buzz', msg: 'Nello specchio c\'è qualcun altro. Anche lui non salta il leg day.' } : { msg: SAY(['Bella forma.', 'Lo specchio dice: ancora una serie.', 'Postura: approvata.']) });
     });
-    b.box([0.06, 2.75, 14.15], [-W + 0.03, 1.75, -1], 0x333c57);
+    b.box([0.06, 2.75, 14.15], [-W + 0.09, 1.75, -1], 0x333c57);
 
     // rastrelliera manubri
     const rack = new THREE.Group();
@@ -253,7 +262,7 @@ export class Gym {
     // kettlebell in fila
     for (let i = 0; i < 8; i++) {
       const s = 0.7 + i * 0.08;
-      const z = 5.6 + i * 0.5;
+      const z = -9.5 + i * 0.46; // davanti allo specchio, nell'angolo
       b.ball(0.1 * s, [-W + 0.8, 0.1 * s, z], i === 7 ? 0xb13e53 : 0x333c57);
       b.add(new THREE.TorusGeometry(0.055 * s, 0.013, 5, 10), 0x566c86, [-W + 0.8, 0.2 * s + 0.04 * s, z], [0, Math.PI / 2, 0]);
     }
@@ -652,18 +661,22 @@ export class Gym {
     });
 
     // porta d'ingresso e porta "STAFF"
-    b.box([2.2, 2.6, 0.08], [0, 1.3, D - 0.04], 0x1a1c2c);
-    b.box([1.0, 2.4, 0.09], [-0.52, 1.2, D - 0.05], 0x257179);
-    b.box([1.0, 2.4, 0.09], [0.52, 1.2, D - 0.05], 0x257179);
-    const staff = group([W - 0.06, 0, -8.5], this.root, -Math.PI / 2);
+    for (const s of [-1, 1]) b.box([0.1, 2.6, 0.36], [s * 1.05, 1.3, D + 0.13], 0x1a1c2c);
+    b.box([2.2, 0.1, 0.36], [0, 2.55, D + 0.13], 0x1a1c2c);
+    this.frontDoors = [-1, 1].map((s) => {
+      const d = mesh(new THREE.BoxGeometry(0.98, 2.5, 0.06), M(0x257179), [s * 0.5, 1.25, D + 0.05], this.root);
+      mesh(new THREE.BoxGeometry(0.04, 0.5, 0.08), M(0x94b0c2), [-s * 0.4, 0, 0], d);
+      return d;
+    });
+    const staff = group([W - 0.06, 0, -8.95], this.root, -Math.PI / 2); // perno sul cardine
     this.staffDoor = staff;
-    mesh(new THREE.BoxGeometry(0.9, 2.1, 0.05), M(0x566c86), [0, 1.05, 0], staff);
+    mesh(new THREE.BoxGeometry(0.88, 2.08, 0.05), M(0x566c86), [0.45, 1.04, 0], staff);
     const sTex = canvasTex(48, 16, (g) => { g.fillStyle = '#ffcd75'; g.fillRect(0, 0, 48, 16); text(g, 'STAFF', 24, 4, '#1a1c2c', 8, 'center'); });
-    mesh(new THREE.PlaneGeometry(0.5, 0.17), new THREE.MeshBasicMaterial({ map: sTex }), [0, 1.65, 0.03], staff);
+    mesh(new THREE.PlaneGeometry(0.5, 0.17), new THREE.MeshBasicMaterial({ map: sTex }), [0.45, 1.65, 0.03], staff);
     this.tappable(staff, () => this.emit({ ach: 'staff', sfx: 'buzz', msg: 'Accesso negato. Prima 100 squat.' }));
 
     // interruttore della luce
-    const sw = group([0.5 + 1.4, 1.3, D - 0.06], this.root, Math.PI);
+    const sw = group([1.4, 1.3, D - 0.06], this.root, Math.PI);
     mesh(new THREE.BoxGeometry(0.1, 0.15, 0.02), M(0xf4f4f4), [0, 0, 0], sw);
     const lever = mesh(new THREE.BoxGeometry(0.03, 0.05, 0.03), M(0xb13e53), [0, 0.02, 0.02], sw);
     this.tappable(sw, () => { this.setParty(!this.party); lever.position.y = this.party ? -0.02 : 0.02; });
@@ -896,7 +909,7 @@ export class Gym {
     this.tappable(sign, () => { off = -1; nextFlick = this.time + 0.05; this.emit({ ach: april && 'uncool', sfx: 'buzz' }); });
 
     // orologio vero
-    const clock = group([-9, 5.3, -D + 0.04], this.root);
+    const clock = group([-7.8, 5.3, -D + 0.04], this.root);
     mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.06, 20), M(0xf4f4f4), [0, 0, 0], clock, [Math.PI / 2, 0, 0]);
     mesh(new THREE.TorusGeometry(0.45, 0.04, 4, 20), M(0x1a1c2c), [0, 0, 0.02], clock);
     for (let i = 0; i < 12; i++) mesh(new THREE.BoxGeometry(0.03, 0.07, 0.01), M(0x1a1c2c), [Math.sin(i * Math.PI / 6) * 0.37, Math.cos(i * Math.PI / 6) * 0.37, 0.035], clock, [0, 0, -i * Math.PI / 6]);
@@ -971,13 +984,14 @@ export class Gym {
     });
 
     // mensola con trofeo
-    b.box([1.6, 0.05, 0.3], [-5, 2.6, -D + 0.15], 0x8b5a2b);
-    const trophy = group([-5.3, 2.63, -D + 0.15], this.root);
+    b.box([1.3, 0.05, 0.3], [-7.8, 2.6, -D + 0.15], 0x8b5a2b);
+    for (const s of [-1, 1]) b.box([0.04, 0.2, 0.26], [-7.8 + s * 0.5, 2.48, -D + 0.13], 0x8b5a2b);
+    const trophy = group([-8.2, 2.625, -D + 0.15], this.root);
     mesh(new THREE.BoxGeometry(0.14, 0.05, 0.14), M(0x333c57), [0, 0.025, 0], trophy);
     mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.12, 6), M(0xffcd75), [0, 0.11, 0], trophy);
     mesh(new THREE.CylinderGeometry(0.09, 0.04, 0.14, 10), M(0xffcd75), [0, 0.24, 0], trophy);
     this.tappable(trophy, () => this.emit({ ach: 'trophy', sfx: 'set', msg: 'Trofeo di partecipazione. Meritatissimo.' }));
-    for (let i = 0; i < 4; i++) b.box([0.06, 0.24, 0.18], [-4.7 + i * 0.08, 2.75, -D + 0.15], [0xb13e53, 0x3b5dc9, 0x38b764, 0xffcd75][i]);
+    for (let i = 0; i < 4; i++) b.box([0.06, 0.24, 0.18], [-7.6 + i * 0.08, 2.745, -D + 0.15], [0xb13e53, 0x3b5dc9, 0x38b764, 0xffcd75][i]);
 
     // tana del topo nel battiscopa
     const holeTex = canvasTex(16, 12, (g) => { g.fillStyle = '#1a1c2c'; g.beginPath(); g.arc(8, 12, 7, Math.PI, 0); g.fill(); });

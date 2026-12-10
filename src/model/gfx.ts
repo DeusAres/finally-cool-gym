@@ -58,6 +58,7 @@ export class Batch {
     this.o.scale.set(...scale);
     this.o.updateMatrix();
     const g = (geo.index ? geo : geo).clone().applyMatrix4(this.o.matrix);
+    const dbg = (globalThis as any).__prims; if (dbg) { g.computeBoundingBox(); const st = (new Error().stack ?? '').split('\n').filter((l) => !l.includes('gfx.ts'))[1] ?? ''; dbg.push({ box: g.boundingBox!.clone(), color, kind: geo.type, pos, src: st.trim() }); } // hook di debug (analisi compenetrazioni), inattivo senza __prims
     let l = this.parts.get(color);
     if (!l) { l = []; this.parts.set(color, l); }
     l.push(g.index ? g : g);
@@ -81,6 +82,7 @@ export class Batch {
 
 export function mesh(geo: THREE.BufferGeometry, mat: THREE.Material, pos: V, parent: THREE.Object3D, rot?: V) {
   const m = new THREE.Mesh(geo, mat);
+  if ((globalThis as any).__prims) m.userData.src = ((new Error().stack ?? '').split('\n').filter((l) => !l.includes('gfx.ts'))[1] ?? '').trim(); // hook di debug (analisi compenetrazioni), inattivo senza __prims
   m.position.set(...pos);
   if (rot) m.rotation.set(...rot);
   parent.add(m);
@@ -89,6 +91,7 @@ export function mesh(geo: THREE.BufferGeometry, mat: THREE.Material, pos: V, par
 
 export function group(pos: V, parent: THREE.Object3D, rotY = 0) {
   const g = new THREE.Group();
+  if ((globalThis as any).__prims) g.userData.src = ((new Error().stack ?? '').split('\n').filter((l) => !l.includes('gfx.ts'))[1] ?? '').trim(); // hook di debug (analisi compenetrazioni), inattivo senza __prims
   g.position.set(...pos);
   g.rotation.y = rotY;
   parent.add(g);

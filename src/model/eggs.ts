@@ -67,7 +67,7 @@ export function installEggs(g: Gym, b: Batch) {
 
   // ---------------------------------------------------------- ostacoli dell'arredo esistente
   for (const x of [-7.5, 7.5]) for (const z of [-5.5, 5.5]) col(x - 0.45, z - 0.45, x + 0.45, z + 0.45);
-  col(-14.5, -6.3, -13.3, 4.3); col(-14.25, 4.35, -13.75, 4.85); col(-14.6, 5.0, -13.9, 9.9); col(-15, 7.3, -14.3, 8.2);
+  col(-14.5, -6.3, -13.3, 4.3); col(-14.45, -9.7, -13.95, -6.1); col(-14.25, 4.35, -13.75, 4.85); col(-14.6, 5.0, -13.9, 9.9); col(-15, 7.3, -14.3, 8.2);
   col(-10.65, -4.2, -9.35, -3.8); col(-10.65, 0.3, -9.35, 0.7);
   for (const x of [-6, -3, 0, 3, 6]) { col(x - 0.45, -10.4, x + 0.45, -9.95); col(x - 0.45, -9.95, x - 0.3, -8.3); col(x + 0.3, -9.95, x + 0.45, -8.3); }
   col(-13.0, -9.7, -10.7, -8.3); col(9.8, -10.3, 10.2, -7.8);
@@ -80,7 +80,7 @@ export function installEggs(g: Gym, b: Batch) {
 
   // ---------------------------------------------------------- piccoli oggetti
   // pollo di gomma sulla rastrelliera
-  const chicken = group([-14.0, 0.97, -5.92], root, 0);
+  const chicken = group([-14.0, 0.985, -5.92], root, 0);
   mesh(new THREE.SphereGeometry(0.05, 8, 6), M(0xffcd75), [0, 0.05, 0], chicken).scale.set(1, 1, 1.6);
   mesh(new THREE.SphereGeometry(0.03, 8, 6), M(0xffcd75), [0, 0.11, 0.06], chicken);
   mesh(new THREE.BoxGeometry(0.02, 0.03, 0.01), M(0xb13e53), [0, 0.15, 0.06], chicken);
@@ -203,8 +203,8 @@ export function installEggs(g: Gym, b: Batch) {
   g.tappable(aid, () => say('Contiene cerotti per l\'ego e ghiaccio per l\'orgoglio.', 'blip', 'aid'));
 
   // ventilatore a soffitto sulla zona relax
-  const fan = group([-10.5, H - 0.9, 8.3], root);
-  mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.4, 4), M(0x1a1c2c), [0, 0.2, 0], fan);
+  const fan = group([-9.0, H - 0.9, 8.3], root);
+  mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.9, 4), M(0x1a1c2c), [0, 0.45, 0], fan);
   const blades = group([0, 0, 0], fan);
   mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.08, 8), M(0x566c86), [0, 0, 0], blades);
   for (let i = 0; i < 4; i++) mesh(new THREE.BoxGeometry(0.7, 0.01, 0.14), M(0xc28a52), [Math.cos(i * Math.PI / 2) * 0.4, 0, Math.sin(i * Math.PI / 2) * 0.4], blades, [0, -i * Math.PI / 2, 0]);
@@ -305,7 +305,7 @@ export function installEggs(g: Gym, b: Batch) {
   g.tappable(glasses, () => { worn.visible = !worn.visible; say(worn.visible ? 'Troppo cool per questa palestra.' : 'Torniamo umili.', 'zap', 'shades'); });
 
   // lumaca sul pilastro: sale durante la giornata
-  const snail = group([7.5 + 0.31, 0, -5.5], root, Math.PI / 2);
+  const snail = group([7.5 + 0.335, 0, -5.5], root, Math.PI / 2);
   mesh(new THREE.SphereGeometry(0.035, 8, 6), M(0xc28a52), [0, 0.03, 0], snail);
   mesh(new THREE.BoxGeometry(0.02, 0.07, 0.015), M(0xa7f070), [0, -0.02, 0.012], snail);
   g.updaters.push(() => { const h = g.now.getHours() + g.now.getMinutes() / 60; snail.position.y = 1.45 + (h / 24) * (H - 2.2); });
@@ -386,7 +386,7 @@ export function installEggs(g: Gym, b: Batch) {
   col(12.35, 9.25, 12.65, 9.55);
 
   // bici appesa al muro
-  const bike = group([12.8, 2.6, -D + 0.25], root);
+  const bike = group([13.5, 2.6, -D + 0.25], root);
   for (const sx of [-1, 1]) mesh(new THREE.TorusGeometry(0.3, 0.025, 4, 16), M(0x1a1c2c), [sx * 0.5, 0, 0], bike);
   mesh(new THREE.BoxGeometry(0.9, 0.04, 0.04), M(0xb13e53), [0, 0.1, 0], bike, [0, 0, 0.2]);
   for (const sx of [-1, 1]) mesh(new THREE.BoxGeometry(0.04, 0.04, 0.26), M(0x566c86), [sx * 0.5, 0.31, -0.12], bike);
@@ -453,7 +453,7 @@ export function installEggs(g: Gym, b: Batch) {
     c.fillStyle = '#b13e53'; c.fillRect(30, 40, 2, 2); text(c, 'TU', 33, 35, '#b13e53', 4);
     c.fillStyle = '#b13e53'; c.fillRect(6, 8, 1, 1); c.fillRect(8, 8, 1, 1); c.fillRect(7, 9, 1, 1); c.fillRect(6, 10, 1, 1); c.fillRect(8, 10, 1, 1);
   });
-  const mapM = mesh(new THREE.PlaneGeometry(1.0, 0.75), new THREE.MeshBasicMaterial({ map }), [-1.0, 1.7, D - 0.03], root, [0, Math.PI, 0]);
+  const mapM = mesh(new THREE.PlaneGeometry(1.0, 0.75), new THREE.MeshBasicMaterial({ map }), [-2.25, 1.7, D - 0.03], root, [0, Math.PI, 0]);
   g.tappable(mapM, () => say('Mappa della palestra. C\'è una X rossa in un angolo… strano.', 'blip', 'map'));
   // il tesoro (si trova solo esplorando: saltando sulla X)
   const chest = group([-12, 0, -6.9], root, 0.4);
@@ -506,7 +506,7 @@ export function installEggs(g: Gym, b: Batch) {
     const from = d.rotation.y;
     g.tween(1, (p) => (d.rotation.y = from - p * 1.5));
     g.colliders = g.colliders.filter((c) => c !== wallGap);
-    g.bounds.maxX = SX + 3.6;
+    g.bounds.maxX = Math.max(g.bounds.maxX, SX + 3.6);
   };
   // fessura del muro (chiusa finché la porta resta chiusa): oltre il muro si entra solo dalla porta
   const wallGap: [number, number, number, number] = [W - 0.4, -9.0, W + 1, -8.0];
