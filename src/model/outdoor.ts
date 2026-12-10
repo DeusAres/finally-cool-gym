@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { Batch, canvasTex, D, FOG, glow, group, H, M, mesh, rng, SAY, text, W } from './gfx';
+import { installOutdoorExtras } from './outdoor2';
 import type { Gym } from './gym';
 
 const PZ0 = D + 0.3; // facciata esterna della palestra
@@ -533,7 +534,7 @@ export function installOutdoor(g: Gym) {
   mesh(new THREE.SphereGeometry(0.16, 12, 10), new THREE.MeshBasicMaterial({ color: 0x73eff7, transparent: true, opacity: 0.4, depthWrite: false }), [0, 0.15, 0], bowl);
   const fish = mesh(new THREE.ConeGeometry(0.03, 0.08, 5), M(0xef7d57), [0.06, 0.14, 0], bowl, [0, 0, Math.PI / 2]);
   g.updaters.push((t) => { fish.position.set(Math.cos(t * 0.8) * 0.07, 0.13 + Math.sin(t * 1.7) * 0.02, Math.sin(t * 0.8) * 0.07); fish.rotation.y = -t * 0.8; });
-  g.tappable(bowl, () => say(SAY(['Il pesce rosso ti guarda. Ha già dimenticato chi sei.', 'Blub.', 'Il pesce fa un giro completo della boccia. Cardio.']), 'bubble', 'fish'));
+  g.tappable(bowl, () => say(SAY(['Il pesce rosso ti guarda. Ha già dimenticato chi sei.', 'Blub.', 'Il pesce fa un giro completo della boccia. Cardio.']), 'bubble', 'goldfish'));
 
   // tavolo da pranzo
   b.box([2.0, 0.06, 1.1], [0, 0.75, 40.2], 0x8b5a2b);
@@ -699,6 +700,7 @@ export function installOutdoor(g: Gym) {
   const sw = mesh(new THREE.BoxGeometry(0.09, 0.14, 0.02), M(0xf4f4f4), [-1.2, 1.3, HZ0 + 0.01], root);
   const setLights = (on: boolean) => {
     lightsOn = on;
+    g.flags.houseDark = !on;
     houseLamps.forEach((l) => (l.visible = on));
     starsC.visible = !on;
     if (g.hemi && !g.party) g.hemi.intensity = on ? g.hemiBase : g.hemiBase * 0.3;
@@ -711,6 +713,9 @@ export function installOutdoor(g: Gym) {
   g.words.casa = g.words.home = tp(0, HZ0 + 1.4, 'casa');
   g.words.parco = g.words.park = tp(0, 17, 'parco');
   g.words.palestra = g.words.gym = tp(0, 1.2, 'palestra');
+  g.words.luce = g.words.light = () => { if ((g.player?.y ?? 0) > HZ0) { setLights(!lightsOn); say(lightsOn ? 'Luci accese.' : 'Luci spente.', 'blip', 'clap_light'); } };
+
+  installOutdoorExtras(g);
 
   b.build(root);
   count('fcg.outdoor');
