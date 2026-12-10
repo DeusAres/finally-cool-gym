@@ -14,7 +14,8 @@
 html, body { margin: 0; height: 100%; background: var(--c0); color: var(--c12); overscroll-behavior: none; }
 body { font-family: var(--body-font); font-size: 22px; line-height: 1.1; -webkit-font-smoothing: none; font-smooth: never; }
 #app { height: 100dvh; display: flex; flex-direction: column; }
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
+.paste { width: 100%; box-sizing: border-box; background: var(--c0); border: 2px solid var(--c14); padding: 8px; font-size: 18px; resize: vertical; white-space: pre-wrap; }
 h1, h2, h3, .px { font-family: var(--pixel-font); font-weight: normal; letter-spacing: 0; }
 h1 { font-size: 22px; line-height: 1.5; margin: 0; }
 h2 { font-size: 14px; line-height: 1.6; margin: 0 0 12px; }

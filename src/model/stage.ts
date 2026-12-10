@@ -13,6 +13,14 @@ import { D, H, W } from './gfx';
 import { seen, unlock } from '../achievements';
 import type { Pose } from './mannequin';
 
+/** Dove si allena il manichino: centro dell'area di lavoro (x, z) in coordinate della palestra. */
+export type Place = 'gym' | 'park' | 'house';
+export const PLACES: Record<Place, { name: string; at: [number, number] }> = {
+  gym: { name: 'Palestra', at: [0, 0] },
+  park: { name: 'Parco', at: [-1.5, 22.5] },
+  house: { name: 'Casa', at: [-3, 42.3] },
+};
+
 const ARM_GROUPS = ['upperArmL', 'upperArmR', 'forearmL', 'forearmR', 'handL', 'handR', 'elbowL', 'elbowR'];
 
 
@@ -65,6 +73,9 @@ export class Stage {
   input: FreeInput = { x: 0, y: 0, run: false, jump: false };
   private aura: THREE.PointLight;
   private auraOn = false;
+  /** Origine dell'area di allenamento (dipende dal luogo scelto). */
+  private o = new THREE.Vector3();
+  private sun: THREE.DirectionalLight;
 
   /** pixel: dimensione di un "pixel" logico in px CSS (1 = risoluzione piena). */
   constructor(private host: HTMLElement, private pixel = 2) {
@@ -83,7 +94,8 @@ export class Stage {
     sun.shadow.mapSize.set(512, 512);
     const sc = sun.shadow.camera;
     sc.left = sc.bottom = -2.2; sc.right = sc.top = 2.2; sc.near = 0.5; sc.far = 12;
-    this.scene.add(sun);
+    this.scene.add(sun, sun.target);
+    this.sun = sun;
     // controluce fredda: stacca la silhouette dallo sfondo
     const rim = new THREE.DirectionalLight(0x73eff7, 0.9);
     rim.position.set(-3, 2.5, -4);
@@ -196,17 +208,17 @@ export class Stage {
       // altezza del box: dove sta il piede d'appoggio nella posa A con il resto del corpo a terra
       const sup = def.support;
       def.support = undefined;
-      this.anchorTarget.set(0, 0, 0);
+      this.anchorTarget.copy(this.o);
       this.solve(def.a, false);
       this.supportY = this.man.surfaceMinY(new Set(sup.groups)) - this.floorY;
       def.support = sup;
     } else if (def.support) this.supportY = def.support.y;
 
     // 1) centro orizzontale: l'ancora resta ferma, il corpo (posa intermedia) è centrato sull'origine
-    this.anchorTarget.set(0, 0, 0);
+    this.anchorTarget.copy(this.o);
     this.solve(lerpPose(def.a, def.b, 0.5), false);
     const mid = this.man.surfaceBox().getCenter(new THREE.Vector3());
-    this.anchorTarget.set(-mid.x, 0, -mid.z);
+    this.anchorTarget.set(2 * this.o.x - mid.x, 0, 2 * this.o.z - mid.z);
 
     // 2) bersagli delle mani: dalla posa B (braccia distese) appoggiate al pavimento / alla sbarra
     if (def.plantHands || def.hang) {
@@ -215,12 +227,12 @@ export class Stage {
         const h = this.man.probeWorld('hand' + side);
         this.handTarget[side].set(h.x, def.hang ? def.hang.bar : (def.handsY ?? this.floorY) + 0.03, h.z);
       }
-      if (def.hang) for (const side of ['L', 'R'] as const) this.handTarget[side].set((side === 'L' ? 1 : -1) * 0.28, def.hang.bar - 0.01, 0.02);
+      if (def.hang) for (const side of ['L', 'R'] as const) this.handTarget[side].set(this.o.x + (side === 'L' ? 1 : -1) * 0.28, def.hang.bar - 0.01, this.o.z + 0.02);
     }
 
     this.placeFurniture(def);
     // dove si mette a riposare: accanto a panca/box, altrimenti al centro
-    this.idleSpot.set(0, 0);
+    this.idleSpot.set(this.o.x, this.o.z);
     if (def.furniture) this.idleSpot.set(this.furnitureBox.max.x + 0.75, (this.furnitureBox.min.z + this.furnitureBox.max.z) / 2);
 
     if (resetView) {
@@ -543,6 +555,23 @@ export class Stage {
     return THREE.MathUtils.clamp(k, 0.05, 1);
   }
 
+  /** Sposta l'area di allenamento (e lo spawn di Esplora) in palestra, al parco o in casa. */
+  setPlace(place: Place) {
+    const at = (PLACES[place] ?? PLACES.gym).at;
+    if (place !== 'gym') installOutdoor(this.gym);
+    this.o.set(at[0], 0, at[1]);
+    this.bar.position.x = this.o.x;
+    this.bar.position.z = this.o.z;
+    this.aimSun(this.o.x, this.o.z);
+    if (this.def && !this.free) this.resetView();
+  }
+
+  /** La luce con le ombre segue l'area inquadrata (la mappa d'ombra copre solo ±2.2 m). */
+  private aimSun(x: number, z: number) {
+    this.sun.position.set(x + 2.5, 5, z + 3);
+    this.sun.target.position.set(x, 0, z);
+  }
+
   /** Entra in modalità esplora: niente esercizio, il manichino si muove con l'input. */
   setFree() {
     const def = fallbackExercise('free', 'Esplora');
@@ -558,6 +587,7 @@ export class Stage {
     this.gym.onEmote = (id) => this.free?.playEmote(id);
     this.gym.ach('free');
     installOutdoor(this.gym);
+    if (this.o.lengthSq()) this.free.pos.set(this.o.x, this.o.z + 1.2);
     this.controls.maxDistance = 7;
     this.controls.maxPolarAngle = Math.PI * 0.82;
     this.controls.target.set(this.free.pos.x, 1.25, this.free.pos.y);
@@ -575,6 +605,7 @@ export class Stage {
     const before = this.freeLast ?? f.pos.clone();
     const pose = f.update(dt, this.input, fwd);
     this.freeLast = f.pos.clone();
+    this.aimSun(f.pos.x, f.pos.y);
     this.input.jump = false;
     const m = this.man;
     m.root.position.set(f.pos.x, 0, f.pos.y);

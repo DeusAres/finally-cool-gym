@@ -12,9 +12,10 @@ con i muscoli coinvolti evidenziati. Nessun server: i programmi arrivano da file
 - **Palestra open space** arredata attorno al manichino, con il cielo dell'ora reale alle finestre (qualcosa reagisce al tocco)
 - **Recuperi e pause vivi**: il manichino posa l'attrezzo e fa cose sue, in palestra capitano eventi a sorpresa (disattivabili)
 - **Esplora**: dalla home giri liberamente in terza persona (joystick su touch; WASD/frecce, Shift corri, Spazio salta, E gesto su PC): palestra, parco con le sbarre da calisthenics e casa open space
+- **Luogo di allenamento** nelle impostazioni: palestra, parco o casa (anche punto di partenza di Esplora)
 - **Trofei** nascosti: si vede solo la sagoma finché non li sblocchi
 - **Modalità studio**: solo modello in loop, con velocità ×0.5, per imparare il movimento prima di iniziare
-- **Import CSV** (anche più programmi per file), salvataggio in locale, recuperi tra ripetizioni/serie/esercizi
+- **Import CSV** da file, trascinamento o testo incollato (anche più programmi per file), salvataggio in locale, recuperi tra ripetizioni/serie/esercizi
 - **Voce** con la sintesi vocale del sistema (italiano), **suoni** generati con Web Audio
 - **Schermo sempre acceso** (Wake Lock) durante l'allenamento, layout verticale e orizzontale
 - **PWA** installabile e offline
@@ -47,7 +48,7 @@ Il deploy è automatico a ogni push su `main`: il workflow compila e pubblica `d
 | `src/model/gfx.ts` | helper grafici condivisi (materiali, batch, testi) |
 | `src/model/eggs.ts` | ??? |
 | `src/model/free.ts` | modalità esplora: movimento, collisioni, salti |
-| `src/model/outdoor.ts` | parco e casa (solo in esplora) |
+| `src/model/outdoor.ts`, `outdoor2.ts` | parco e casa (in esplora o se scelti come luogo) |
 | `src/model/idle.ts` | animazioni del manichino a riposo |
 | `src/achievements.ts` | trofei |
 | `src/main.ts` | schermate e UI |

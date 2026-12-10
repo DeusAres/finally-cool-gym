@@ -7,7 +7,7 @@ import { AudioEngine, Voice } from './audio';
 import { claudePrompt, COLUMNS, CSV_HEADER, EXAMPLE } from './format';
 import { EXERCISES, fallbackExercise, type ExerciseDef } from './model/exercises';
 import { MUSCLES, normalizeMuscle, type MuscleId } from './model/mannequin';
-import { Stage, type IdleState } from './model/stage';
+import { PLACES, Stage, type IdleState, type Place } from './model/stage';
 import { ACHIEVEMENTS, onUnlock, unlock, unlocked } from './achievements';
 import { Gym, watchSecretCode } from './model/gym';
 import type { Sfx } from './audio';
@@ -23,8 +23,8 @@ const app = document.getElementById('app')!;
 const audio = new AudioEngine();
 const voice = new Voice();
 
-interface Settings { sfx: boolean; voice: boolean; voicePhases: boolean; events: boolean }
-const settings: Settings = { sfx: true, voice: true, voicePhases: false, events: true, ...load('fcg.settings', {}) };
+interface Settings { sfx: boolean; voice: boolean; voicePhases: boolean; events: boolean; place: Place }
+const settings: Settings = { sfx: true, voice: true, voicePhases: false, events: true, place: 'gym', ...load('fcg.settings', {}) };
 const applySettings = () => {
   audio.sfxOn = settings.sfx;
   voice.on = settings.voice;
@@ -85,6 +85,7 @@ const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = 
 /** Stage con gli effetti "nascosti" collegati a suoni e toast. */
 function makeStage(host: HTMLElement) {
   const st = new Stage(host);
+  st.setPlace(settings.place in PLACES ? settings.place : 'gym');
   st.onEgg = (e) => {
     if (e.sfx) { audio.unlock(); audio.play(e.sfx as Sfx); }
     if (e.notes) { audio.unlock(); audio.playNotes(e.notes); }
@@ -217,8 +218,16 @@ function home() {
         <input type="file" accept=".csv,text/csv,text/plain" id="file" hidden>
         Trascina qui un file <b>.csv</b> o tocca per sceglierlo
       </label>
+      <div class="stack" id="paste-box" hidden>
+        <textarea id="paste" class="paste" rows="7" spellcheck="false" placeholder="Incolla qui il contenuto del CSV (intestazione compresa)"></textarea>
+        <div class="row">
+          <button class="btn go" id="paste-ok">Carica testo</button>
+          <button class="btn ghost" id="paste-no">Annulla</button>
+        </div>
+      </div>
       <div class="errors" id="errors"></div>
       <div class="row">
+        <button class="btn" id="paste-open">Incolla testo</button>
         <button class="btn" id="demo">Carica demo</button>
         <button class="btn ghost" id="format">Formato CSV</button>
       </div>
@@ -235,6 +244,14 @@ function home() {
       <div class="row">
         <button class="btn" id="ach">🏆 ${unlocked().size}/${ACHIEVEMENTS.length}</button>
         <button class="btn icon ${settings.events ? 'on' : 'ghost'}" id="s-ev">Eventi a sorpresa</button>
+      </div>
+    </div>
+
+    <div class="panel stack">
+      <h2>LUOGO</h2>
+      <div class="muted">Dove si allena il manichino.</div>
+      <div class="row">
+        ${(Object.keys(PLACES) as Place[]).map((p) => `<button class="btn icon ${settings.place === p ? 'on' : 'ghost'}" id="s-pl-${p}">${PLACES[p].name}</button>`).join('')}
       </div>
     </div>
 
@@ -265,7 +282,7 @@ function home() {
   const importCsv = (text: string, source: string) => {
     const { programs: ps, errors } = parseProgramCsv(text);
     $('#errors', el).textContent = errors.length ? `${source}:\n` + errors.join('\n') : '';
-    if (!ps.length) { if (!errors.length) $('#errors', el).textContent = 'Nessun esercizio valido trovato.'; return; }
+    if (!ps.length) { if (!errors.length) $('#errors', el).textContent = 'Nessun esercizio valido trovato.'; return false; }
     for (const p of ps) {
       const i = programs.findIndex((q) => q.name === p.name);
       if (i >= 0) programs[i] = p; else programs.push(p);
@@ -273,7 +290,10 @@ function home() {
     save('fcg.programs', programs);
     renderProgs();
     toast(`${ps.length} programm${ps.length > 1 ? 'i' : 'a'} caricat${ps.length > 1 ? 'i' : 'o'}`);
+    return true;
   };
+  const pasteBox = $('#paste-box', el), pasteArea = $<HTMLTextAreaElement>('#paste', el);
+  const showPaste = (on: boolean) => { pasteBox.hidden = !on; if (on) pasteArea.focus(); else pasteArea.value = ''; };
 
   const fileInput = $<HTMLInputElement>('#file', el);
   fileInput.onchange = async () => {
@@ -289,6 +309,11 @@ function home() {
     drop.classList.remove('over');
     const f = e.dataTransfer?.files[0];
     if (f) importCsv(await f.text(), f.name);
+    else {
+      // testo trascinato (es. selezionato da un'altra finestra)
+      const txt = e.dataTransfer?.getData('text/plain');
+      if (txt?.trim()) importCsv(txt, 'testo');
+    }
   };
 
   let logoN = 0, logoT = 0, subN = 0;
@@ -316,11 +341,18 @@ function home() {
       const i = +t.dataset.del;
       ask(`Eliminare "${programs[i].name}"?`, 'Elimina').then((ok) => { if (ok) { programs.splice(i, 1); save('fcg.programs', programs); renderProgs(); } });
     } else if (t.id === 'demo') importCsv(demoCsv, 'demo');
+    else if (t.id === 'paste-open') showPaste(pasteBox.hidden !== false);
+    else if (t.id === 'paste-no') showPaste(false);
+    else if (t.id === 'paste-ok') {
+      if (!pasteArea.value.trim()) { $('#errors', el).textContent = 'Incolla prima il contenuto del CSV.'; return; }
+      if (importCsv(pasteArea.value, 'testo incollato')) showPaste(false);
+    }
     else if (t.id === 'format') formatView();
     else if (t.id === 'lib') libraryView();
     else if (t.id === 'ach') trophiesView();
     else if (t.id === 'explore') freeView();
     else if (t.id === 's-ev') { settings.events = !settings.events; applySettings(); home(); }
+    else if (t.id.startsWith('s-pl-')) { settings.place = t.id.slice(5) as Place; applySettings(); home(); }
     else if (t.id === 's-sfx') { settings.sfx = !settings.sfx; applySettings(); home(); }
     else if (t.id === 's-voice') { settings.voice = !settings.voice; applySettings(); home(); }
     else if (t.id === 's-vph') { settings.voicePhases = !settings.voicePhases; applySettings(); home(); }
