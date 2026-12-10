@@ -1,7 +1,7 @@
 // Player: un solo orologio (AudioContext.currentTime) guida timer, suoni, voce e modello.
 // Pausa = AudioContext.suspend(): il tempo si congela per tutto, anche per i suoni già in coda.
 
-import { AudioEngine, Voice, type Sfx } from './audio';
+import { AudioEngine, Voice, type Sfx, type Speech } from './audio';
 import { segmentAt, type Segment, type Timeline } from './program';
 
 interface CueEvent { time: number; sfx: Sfx }
@@ -10,7 +10,7 @@ const LOOKAHEAD = 0.25;
 
 export interface PlayerOptions {
   loop?: boolean;
-  speak?: (seg: Segment, tl: Timeline) => string | null;
+  speak?: (seg: Segment, tl: Timeline) => Speech | null;
 }
 
 export class Player {
@@ -139,8 +139,8 @@ export class Player {
     this.lastSeg = i;
     const seg = this.tl.segments[i];
     if (speak && this.opts.speak) {
-      const txt = this.opts.speak(seg, this.tl);
-      if (txt) this.voice.say(txt);
+      const sp = this.opts.speak(seg, this.tl);
+      if (sp) this.voice.say(sp);
     }
     this.onSegment?.(i, seg);
   }

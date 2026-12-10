@@ -1,3 +1,5 @@
+import voiceUrl from './voice/voice.mp3?url';
+import voiceIndex from './voice/voice.json';
 // Suoni chiptune generati con Web Audio (nessun file audio) + voce di sistema.
 
 export type Sfx = 'tick' | 'go' | 'con' | 'ecc' | 'hold' | 'rest' | 'set' | 'done'
@@ -129,13 +131,43 @@ export class AudioEngine {
   }
 }
 
+/** Frase da dire: testo (voce di sistema) e, se possibile, le clip pre-registrate equivalenti. */
+export interface Speech { text: string; parts?: string[] }
+
+const CLIPS = voiceIndex.clips as unknown as Record<string, [number, number]>;
+const NUMS = Object.keys(CLIPS).filter((k) => k.startsWith('n:')).map((k) => +k.slice(2)).sort((a, b) => a - b);
+
+/** Clip del numero n (o del più vicino disponibile, per i secondi di recupero lunghi). */
+export function numClip(n: number) {
+  let best = NUMS[0];
+  for (const v of NUMS) if (Math.abs(v - n) < Math.abs(best - n)) best = v;
+  return `n:${best}`;
+}
+
+export function hasClip(key: string) { return key in CLIPS; }
+
+/**
+ * Voce. Due modi:
+ * - clip (default): frasi pre-registrate (tools/gen-voice.py) suonate con Web Audio, come i bip; con la
+ *   sessione audio "ambient" su iOS non fermano la musica di altre app;
+ * - sistema: speechSynthesis, legge qualunque testo (anche nomi personalizzati) ma su iOS interrompe la musica.
+ */
 export class Voice {
   on = true;
+  useClips = true;
   private voice: SpeechSynthesisVoice | null = null;
-  readonly supported = 'speechSynthesis' in window;
+  readonly supported: boolean;
+  private buf: AudioBuffer | null = null;
+  private loading: Promise<void> | null = null;
+  private out: GainNode;
+  private live: AudioBufferSourceNode[] = [];
 
-  constructor() {
-    if (!this.supported) return;
+  constructor(private audio: AudioEngine) {
+    this.supported = true;
+    this.out = audio.ctx.createGain();
+    this.out.gain.value = 1;
+    this.out.connect(audio.ctx.destination);
+    if (!('speechSynthesis' in window)) return;
     const pick = () => {
       const vs = speechSynthesis.getVoices();
       this.voice = vs.find((v) => v.lang.toLowerCase().startsWith('it') && v.localService) ?? vs.find((v) => v.lang.toLowerCase().startsWith('it')) ?? null;
@@ -144,18 +176,38 @@ export class Voice {
     speechSynthesis.addEventListener?.('voiceschanged', pick);
   }
 
-  /** iOS: la prima frase deve partire da un gesto utente. */
+  private get system() { return 'speechSynthesis' in window; }
+
+  /** Carica e decodifica le clip (una volta). */
+  load() {
+    this.loading ??= fetch(voiceUrl)
+      .then((r) => r.arrayBuffer())
+      .then((b) => this.audio.ctx.decodeAudioData(b))
+      .then((buf) => { this.buf = buf; })
+      .catch(() => { this.loading = null; });
+    return this.loading;
+  }
+
+  /** iOS: audio e prima frase devono partire da un gesto utente. */
   unlock() {
-    if (!this.supported) return;
+    this.load();
+    if (this.useClips || !this.system) return;
     const u = new SpeechSynthesisUtterance(' ');
     u.volume = 0;
     speechSynthesis.speak(u);
   }
 
-  say(text: string, interrupt = true) {
-    if (!this.on || !this.supported) return;
-    if (interrupt) speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
+  say(s: Speech | string, interrupt = true) {
+    if (!this.on) return;
+    const sp = typeof s === 'string' ? { text: s } : s;
+    if (interrupt) this.stop();
+    if (this.useClips && sp.parts?.length) {
+      if (this.buf) this.play(sp.parts);
+      else this.load().then(() => this.buf && this.play(sp.parts!));
+      return;
+    }
+    if (this.useClips || !this.system) return; // niente voce di sistema: fermerebbe la musica
+    const u = new SpeechSynthesisUtterance(sp.text);
     u.lang = 'it-IT';
     if (this.voice) u.voice = this.voice;
     u.rate = 1.1;
@@ -163,5 +215,29 @@ export class Voice {
     speechSynthesis.speak(u);
   }
 
-  pause() { if (this.supported) speechSynthesis.cancel(); }
+  private play(parts: string[]) {
+    const ctx = this.audio.ctx;
+    let t = ctx.currentTime + 0.03;
+    for (const key of parts) {
+      const c = CLIPS[key];
+      if (!c) continue;
+      const [at, dur] = c;
+      const src = ctx.createBufferSource();
+      src.buffer = this.buf;
+      src.connect(this.out);
+      // margine: l'encoder mp3 può spostare l'inizio di qualche decina di ms (attorno c'è silenzio)
+      src.start(t, Math.max(0, at - 0.03), dur + 0.07);
+      this.live.push(src);
+      src.onended = () => { this.live = this.live.filter((x) => x !== src); };
+      t += dur + (key.startsWith('n:') || key === 'p:serie' || key === 'p:recupero' ? 0.06 : 0.18);
+    }
+  }
+
+  stop() {
+    for (const s of this.live) { try { s.stop(); } catch { /* già ferma */ } }
+    this.live = [];
+    if (this.system) speechSynthesis.cancel();
+  }
+
+  pause() { this.stop(); }
 }

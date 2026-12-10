@@ -12,6 +12,7 @@ con i muscoli coinvolti evidenziati. Nessun server: i programmi arrivano da file
 - **Palestra open space** arredata attorno al manichino, con il cielo dell'ora reale alle finestre (qualcosa reagisce al tocco)
 - **Recuperi e pause vivi**: il manichino posa l'attrezzo e fa cose sue, in palestra capitano eventi a sorpresa (disattivabili)
 - **Esplora**: dalla home giri liberamente in terza persona (joystick su touch; WASD/frecce, Shift corri, Spazio salta, E gesto su PC): palestra, parco con le sbarre da calisthenics e casa open space
+- **Voce sopra la musica**: frasi pre-registrate (Piper, voce `it_IT-paola-medium`, dataset CC0) suonate con Web Audio in sessione *ambient*, così su iOS la musica di altre app non si ferma. Si rigenerano con `python3 tools/gen-voice.py` (serve `pip install piper-tts` e ffmpeg) quando cambiano frasi o esercizi. Disattivando "Sopra la musica" si torna alla sintesi vocale del sistema.
 - **Luogo di allenamento** nelle impostazioni: palestra, parco o casa (anche punto di partenza di Esplora)
 - **Trofei** nascosti: si vede solo la sagoma finché non li sblocchi
 - **Modalità studio**: solo modello in loop, con velocità ×0.5, per imparare il movimento prima di iniziare

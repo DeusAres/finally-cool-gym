@@ -3,7 +3,7 @@ import '@fontsource/vt323/400.css';
 import './style.css';
 
 import demoCsv from './demo.csv?raw';
-import { AudioEngine, Voice } from './audio';
+import { AudioEngine, hasClip, numClip, Voice, type Speech } from './audio';
 import { claudePrompt, COLUMNS, CSV_HEADER, EXAMPLE } from './format';
 import { EXERCISES, fallbackExercise, type ExerciseDef } from './model/exercises';
 import { MUSCLES, normalizeMuscle, type MuscleId } from './model/mannequin';
@@ -22,7 +22,7 @@ import {
 
 const app = document.getElementById('app')!;
 const audio = new AudioEngine();
-const voice = new Voice();
+const voice = new Voice(audio);
 
 interface Settings { sfx: boolean; voice: boolean; voicePhases: boolean; events: boolean; place: Place; mix: boolean }
 const settings: Settings = { sfx: true, voice: true, voicePhases: false, events: true, place: 'gym', mix: true, ...load('fcg.settings', {}) };
@@ -30,6 +30,7 @@ const applySettings = () => {
   audio.sfxOn = settings.sfx;
   audio.setMix(settings.mix);
   voice.on = settings.voice;
+  voice.useClips = settings.mix;
   save('fcg.settings', settings);
 };
 applySettings();
@@ -267,7 +268,7 @@ function home() {
         <button class="btn icon ${settings.mix ? 'on' : 'ghost'}" id="s-mix">Sopra la musica</button>
         <button class="btn ghost" id="s-test">Prova</button>
       </div>
-      ${settings.mix ? '<div class="muted small">Su iPhone la musica continua; i suoni seguono il tasto silenzioso.</div>' : ''}
+      ${settings.mix ? '<div class="muted small">Voce registrata: su iPhone la musica continua (i suoni seguono il tasto silenzioso). Spento: voce di sistema, legge anche i nomi personalizzati ma ferma la musica.</div>' : ''}
       ${voice.supported ? '' : '<div class="errors">Sintesi vocale non supportata da questo browser.</div>'}
     </div>
   </div>`);
@@ -363,7 +364,7 @@ function home() {
     else if (t.id === 's-mix') { settings.mix = !settings.mix; applySettings(); home(); }
     else if (t.id === 's-vph') { settings.voicePhases = !settings.voicePhases; applySettings(); home(); }
     else if (t.id === 's-test') {
-      audio.unlock().then(() => { audio.play('go'); setTimeout(() => voice.say('Uno, due, tre. Si parte!'), 400); });
+      audio.unlock().then(() => { audio.play('go'); voice.unlock(); setTimeout(() => voice.say({ text: 'Uno, due, tre. Si parte!', parts: ['p:test'] }), 400); });
     }
   };
 }
@@ -636,30 +637,43 @@ function previewView(row: ExerciseRow, back: () => void) {
 
 const NUM = ['zero', 'uno', 'due', 'tre', 'quattro', 'cinque', 'sei', 'sette', 'otto', 'nove', 'dieci'];
 
-function speakFor(seg: Segment, tl: Timeline): string | null {
+/** Nome dell'esercizio come clip registrata (se è uno della libreria). */
+function exClip(ex: ExerciseRow): string[] {
+  const k = `ex:${resolveExercise(ex).def.id}`;
+  return hasClip(k) ? [k] : [];
+}
+
+function speakFor(seg: Segment, tl: Timeline): Speech | null {
   const ex = tl.exercises[seg.ex];
+  const secs = Math.round(seg.end - seg.start);
+  const rec = ['p:recupero', numClip(secs), 'p:secondi'];
+  const next = exClip(ex);
   switch (seg.kind) {
     case 'prep':
-      return `${ex.name}. ${ex.sets > 1 ? ex.sets + ' serie da ' : ''}${ex.reps > 1 ? ex.reps + ' ripetizioni' : ''}. In posizione.`;
+      return {
+        text: `${ex.name}. ${ex.sets > 1 ? ex.sets + ' serie da ' : ''}${ex.reps > 1 ? ex.reps + ' ripetizioni' : ''}. In posizione.`,
+        parts: [...(next.length ? next : ['p:prossimo']), ...(ex.sets > 1 ? [numClip(ex.sets), 'p:serie_da'] : []), ...(ex.reps > 1 ? [numClip(ex.reps), 'p:ripetizioni'] : []), 'p:in_posizione'],
+      };
     case 'phase': {
       if (seg.phaseIdx === 0) {
-        if (ex.reps === 1) return seg.set > 1 || ex.sets > 1 ? `Serie ${seg.set}` : 'Via';
-        if (seg.rep === ex.reps) return 'Ultima!';
-        return NUM[seg.rep] ?? String(seg.rep);
+        if (ex.reps === 1) return seg.set > 1 || ex.sets > 1 ? { text: `Serie ${seg.set}`, parts: ['p:serie', numClip(seg.set)] } : { text: 'Via', parts: ['p:via'] };
+        if (seg.rep === ex.reps) return { text: 'Ultima!', parts: ['p:ultima'] };
+        return { text: NUM[seg.rep] ?? String(seg.rep), parts: [numClip(seg.rep)] };
       }
       if (!settings.voicePhases) return null;
-      return { con: 'contrai', ecc: 'rilascia', hold: 'tieni' }[seg.phase!.type];
+      const w = ({ con: 'contrai', ecc: 'rilascia', hold: 'tieni' } as const)[seg.phase!.type];
+      return { text: w, parts: [`p:${w}`] };
     }
     case 'rest-set':
-      return `Serie completata. Recupero ${Math.round(seg.end - seg.start)} secondi.`;
+      return { text: `Serie completata. Recupero ${secs} secondi.`, parts: ['p:serie_completata', ...rec] };
     case 'rest-ex':
-      return `Esercizio completato. Recupero ${Math.round(seg.end - seg.start)} secondi. Poi: ${ex.name}.`;
+      return { text: `Esercizio completato. Recupero ${secs} secondi. Poi: ${ex.name}.`, parts: ['p:esercizio_completato', ...rec, ...(next.length ? ['p:poi', ...next] : [])] };
     case 'rest':
-      return `Recupero ${Math.round(seg.end - seg.start)} secondi. Poi: ${ex.name}.`;
+      return { text: `Recupero ${secs} secondi. Poi: ${ex.name}.`, parts: [...rec, ...(next.length ? ['p:poi', ...next] : [])] };
     case 'rest-rep':
-      return seg.end - seg.start >= 4 ? 'Pausa' : null;
+      return seg.end - seg.start >= 4 ? { text: 'Pausa', parts: ['p:pausa'] } : null;
     case 'done':
-      return 'Allenamento completato. Grande!';
+      return { text: 'Allenamento completato. Grande!', parts: ['p:done'] };
   }
 }
 

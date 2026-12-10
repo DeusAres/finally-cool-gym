@@ -30,7 +30,8 @@ export default defineConfig(({ mode }) => ({
             injectRegister: null, // registrazione e aggiornamento gestiti in src/update.ts
             includeAssets: ['icon.svg'],
             workbox: {
-              globPatterns: ['**/*.{js,css,html,svg,woff,woff2,csv}'],
+              globPatterns: ['**/*.{js,css,html,svg,woff,woff2,csv,mp3}'],
+              maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
               skipWaiting: true,
               clientsClaim: true,
               cleanupOutdatedCaches: true,
