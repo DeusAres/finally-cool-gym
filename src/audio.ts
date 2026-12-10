@@ -75,10 +75,20 @@ export class AudioEngine {
   sfxOn = true;
 
   constructor() {
+    this.setMix(true);
     this.ctx = new AudioContext({ latencyHint: 'interactive' });
     this.master = this.ctx.createGain();
     this.master.gain.value = 0.18;
     this.master.connect(this.ctx.destination);
+  }
+
+  /**
+   * iOS/Safari (Audio Session API): "ambient" suona sopra la musica di altre app senza fermarla;
+   * "playback" è il comportamento classico (la musica si interrompe, ma si sente anche col silenzioso).
+   */
+  setMix(on: boolean) {
+    const s = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+    if (s) try { s.type = on ? 'ambient' : 'playback'; } catch { /* non supportato */ }
   }
 
   /** Va chiamato da un gesto utente (iOS/Chrome). */

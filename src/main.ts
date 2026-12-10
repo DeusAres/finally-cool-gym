@@ -23,10 +23,11 @@ const app = document.getElementById('app')!;
 const audio = new AudioEngine();
 const voice = new Voice();
 
-interface Settings { sfx: boolean; voice: boolean; voicePhases: boolean; events: boolean; place: Place }
-const settings: Settings = { sfx: true, voice: true, voicePhases: false, events: true, place: 'gym', ...load('fcg.settings', {}) };
+interface Settings { sfx: boolean; voice: boolean; voicePhases: boolean; events: boolean; place: Place; mix: boolean }
+const settings: Settings = { sfx: true, voice: true, voicePhases: false, events: true, place: 'gym', mix: true, ...load('fcg.settings', {}) };
 const applySettings = () => {
   audio.sfxOn = settings.sfx;
+  audio.setMix(settings.mix);
   voice.on = settings.voice;
   save('fcg.settings', settings);
 };
@@ -261,8 +262,10 @@ function home() {
         <button class="btn icon ${settings.sfx ? 'on' : 'ghost'}" id="s-sfx">♪ Suoni</button>
         <button class="btn icon ${settings.voice ? 'on' : 'ghost'}" id="s-voice">Voce</button>
         <button class="btn icon ${settings.voicePhases ? 'on' : 'ghost'}" id="s-vph">Voce fasi</button>
+        <button class="btn icon ${settings.mix ? 'on' : 'ghost'}" id="s-mix">Sopra la musica</button>
         <button class="btn ghost" id="s-test">Prova</button>
       </div>
+      ${settings.mix ? '<div class="muted small">Su iPhone la musica continua; i suoni seguono il tasto silenzioso.</div>' : ''}
       ${voice.supported ? '' : '<div class="errors">Sintesi vocale non supportata da questo browser.</div>'}
     </div>
   </div>`);
@@ -355,6 +358,7 @@ function home() {
     else if (t.id.startsWith('s-pl-')) { settings.place = t.id.slice(5) as Place; applySettings(); home(); }
     else if (t.id === 's-sfx') { settings.sfx = !settings.sfx; applySettings(); home(); }
     else if (t.id === 's-voice') { settings.voice = !settings.voice; applySettings(); home(); }
+    else if (t.id === 's-mix') { settings.mix = !settings.mix; applySettings(); home(); }
     else if (t.id === 's-vph') { settings.voicePhases = !settings.voicePhases; applySettings(); home(); }
     else if (t.id === 's-test') {
       audio.unlock().then(() => { audio.play('go'); setTimeout(() => voice.say('Uno, due, tre. Si parte!'), 400); });
