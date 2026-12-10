@@ -195,3 +195,6 @@ code { color: var(--c4); }
 body.crt::after { content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 9999;
   background: repeating-linear-gradient(0deg, rgba(0,0,0,.28) 0 1px, transparent 1px 3px), radial-gradient(ellipse at center, transparent 60%, rgba(0,0,0,.45) 100%); }
 body.crt #app { filter: saturate(1.25) contrast(1.08); }
+
+.ver { text-align: center; opacity: 0.7; margin-top: 4px; }
+.update-btn { position: fixed; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 50; }

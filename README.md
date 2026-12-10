@@ -31,6 +31,8 @@ npm run build         # PWA in dist/
 npm run build:single  # un unico dist-single/index.html apribile anche con doppio click (senza offline/installazione)
 ```
 
+La versione (`package.json` + ora della build) è sotto il titolo. La PWA controlla `version.txt` all'avvio, al ritorno in primo piano e ogni 30 min: se c'è una build nuova si aggiorna da sola (durante un allenamento mostra invece un tasto "tocca per aggiornare"). Logica in `src/update.ts`.
+
 Il deploy è automatico a ogni push su `main`: il workflow compila e pubblica `dist/` sul branch `gh-pages`
 (in *Settings → Pages*: **Deploy from a branch → `gh-pages` / root**). Il repo usa hash SHA-256, per questo niente `actions/checkout`.
 

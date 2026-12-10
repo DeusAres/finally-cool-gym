@@ -12,6 +12,7 @@ import { ACHIEVEMENTS, onUnlock, unlock, unlocked } from './achievements';
 import { Gym, watchSecretCode } from './model/gym';
 import type { Sfx } from './audio';
 import { Player } from './player';
+import { setupUpdates, versionLabel } from './update';
 import {
   buildTimeline, formatTime, parsePhases, parseProgramCsv, PHASE_LABEL, segmentAt,
   type ExerciseRow, type Program, type Segment, type Timeline,
@@ -207,6 +208,7 @@ function home() {
         <rect x="5" y="4" width="14" height="2" fill="#94b0c2"/><rect x="19" y="0" width="3" height="10" fill="#ef7d57"/>
         <rect x="22" y="2" width="2" height="6" fill="#b13e53"/></svg>
       <h1>FINALLY<br>COOL GYM</h1>
+      <div class="ver muted small" id="ver" title="${__BUILD_ID__}">${versionLabel()}</div>
       <div class="sub" id="sub">${SUBS[Math.floor(Math.random() * SUBS.length)]}</div>
     </div>
 
@@ -882,3 +884,6 @@ function formatView() {
 }
 
 home();
+
+// aggiornamenti PWA: niente ricarica mentre c'è una scena 3D (allenamento, esplora, libreria)
+setupUpdates(() => !!document.querySelector('.stage-canvas'));
