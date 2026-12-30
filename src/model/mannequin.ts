@@ -14,7 +14,7 @@ export type PoseKey =
 
 export type Pose = Partial<Record<PoseKey, number>>;
 /** Attrezzo impugnato: i manubri sono attaccati agli avambracci, gli altri li posiziona lo Stage tra le mani. */
-export type Prop = 'none' | 'dumbbells' | 'dumbbells-neutral' | 'kettlebell' | 'kettlebell-goblet' | 'barbell' | 'medball';
+export type Prop = 'none' | 'dumbbells' | 'dumbbells-neutral' | 'kettlebell' | 'kettlebell-goblet' | 'kettlebell-1' | 'barbell' | 'medball';
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 export const MUSCLES = {

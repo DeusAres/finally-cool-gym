@@ -26,6 +26,10 @@ export interface ExerciseDef {
   mat?: boolean;
   /** Mani fisse a terra (IK); pole = direzione gomiti nel frame del torace (lato sinistro). */
   plantHands?: [number, number, number];
+  /** Solo questa mano è fissata (plantHands/handsY): l'altra segue la posa. */
+  plantSide?: 'L' | 'R';
+  /** Kettlebell in una mano sola (prop 'kettlebell-1'): mano e spostamento del corpo della kettlebell verso l'esterno (m). */
+  propHand?: { side: 'L' | 'R'; out?: number };
   /** Due gruppi di appoggio: il corpo si inclina finché toccano terra entrambi. */
   contacts?: [string[], string[]];
   /** Asse dell'inclinazione per i contatti (x = beccheggio, z = rollio). */
@@ -45,7 +49,7 @@ export interface ExerciseDef {
   /** Altezza delle mani a terra (plantHands): default pavimento. */
   handsY?: number;
   /** Panca o box sotto il corpo: centrata sui probe indicati (posa A, B o intermedia), spostata di dx/dz. */
-  furniture?: { kind: 'bench' | 'box'; at: string[]; pose?: 'a' | 'b' | 'mid'; dx?: number; dz?: number; across?: boolean };
+  furniture?: { kind: 'bench' | 'box' | 'chair'; at: string[]; pose?: 'a' | 'b' | 'mid'; dx?: number; dz?: number; across?: boolean };
   /** Angolo azimutale iniziale della camera in gradi (0 = frontale). */
   view?: number;
   cue: string;
@@ -94,6 +98,7 @@ const FEET = ['footL', 'footR'];
 const KNEES = ['kneeL', 'kneeR', 'shinL', 'shinR'];
 const PUSH_POLE: [number, number, number] = [0.45, -0.85, -0.25];
 export const BENCH_H = 0.44;
+export const CHAIR_H = 0.46;
 
 const LIST: ExerciseDef[] = [
   // ------------------------------------------------------------ GAMBE
@@ -424,6 +429,33 @@ const LIST: ExerciseDef[] = [
     anchor: 'feet', band: [['soleL', 'gripL'], ['soleR', 'gripR']], view: 60,
     primary: ['biceps'], secondary: ['forearms'],
     cue: 'Elastico sotto i piedi, gomiti fermi, controlla anche la discesa.',
+  },
+  {
+    id: 'kb_floor_press', name: 'Floor press con kettlebell', category: 'Spinta',
+    a: P({ rootX: -90, hipFlex: 50, kn: 95, shAbdL: 12, elL: 5, shAbdR: 45, elR: 90, flatFeet: true }),
+    b: P({ rootX: -90, hipFlex: 50, kn: 95, shAbdL: 12, elL: 5, shFlexR: 90, shAbdR: 6, elR: 6, flatFeet: true }),
+    anchor: 'sacrum', contacts: [['chest', 'pelvis'], FEET], mat: true,
+    prop: 'kettlebell-1', propHand: { side: 'R', out: 0.07 }, view: -55,
+    primary: ['chest', 'triceps'], secondary: ['front_delts'],
+    cue: 'Gomito a circa 45° dal busto e non largo; ferma il tricipite a terra per un attimo prima di spingere; costole chiuse e lombare non inarcata.',
+  },
+  {
+    id: 'kb_supported_row', name: 'Rematore a un braccio con appoggio', category: 'Tirata',
+    a: P({ rootX: 60, spine: 4, hipFlexL: 74, knL: 30, hipFlexR: 50, knR: 14, shFlexL: 78, shAbdL: 4, elL: 8, shFlexR: 62, shAbdR: 4, elR: 4, neck: -25, flatFeet: true }),
+    b: P({ rootX: 60, spine: 4, hipFlexL: 74, knL: 30, hipFlexR: 50, knR: 14, shFlexL: 78, shAbdL: 4, elL: 8, shFlexR: -12, shAbdR: 8, elR: 96, neck: -25, flatFeet: true }),
+    anchor: 'feet', contacts: [['footL'], ['footR']],
+    plantHands: [1, -0.3, -0.2], plantSide: 'L', handsY: CHAIR_H, furniture: { kind: 'chair', at: ['handL'], pose: 'b' },
+    prop: 'kettlebell-1', propHand: { side: 'R' }, view: -75,
+    primary: ['lats', 'rear_delts'], secondary: ['biceps', 'traps'],
+    cue: 'Schiena piatta e appoggiata sulla sedia; tira con il gomito verso il fianco e non con la mano; non ruotare il busto; niente rimbalzi di anca.',
+  },
+  {
+    id: 'prone_y_raise', name: 'Alzate a Y da prono', category: 'Tirata',
+    a: P({ rootX: 90, shFlex: 168, shAbd: 28, el: 4, ank: 40, neck: -4 }),
+    b: P({ rootX: 90, spine: -5, chest: -2, shFlex: 177, shAbd: 28, el: 4, ank: 40, neck: -5 }),
+    anchor: 'sacrum', mat: true, view: 35,
+    primary: ['traps', 'rear_delts'], secondary: ['side_delts'],
+    cue: 'Porta le scapole verso le tasche posteriori; non inarcare la lombare e non alzare le gambe; movimento lento con pausa di 2 secondi in alto.',
   },
 ];
 

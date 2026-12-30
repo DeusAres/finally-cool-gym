@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Mannequin, PAL, toon, type MuscleId } from './mannequin';
-import { BENCH_H, lerpPose, mirrorPose, type ExerciseDef } from './exercises';
+import { BENCH_H, CHAIR_H, lerpPose, mirrorPose, type ExerciseDef } from './exercises';
 import { Gym, type EggEvent } from './gym';
 import { animPose, IDLE, idleAt, SPECIAL } from './idle';
 import { FreeController, type FreeInput } from './free';
@@ -49,6 +49,7 @@ export class Stage {
   private bands: THREE.Mesh[] = [];
   private bench: THREE.Group;
   private box: THREE.Group;
+  private chair: THREE.Group;
   private furnitureBox = new THREE.Box3();
   private supportY = 0;
   private headTaps: number[] = [];
@@ -149,8 +150,9 @@ export class Stage {
     this.scene.add(this.floorDumbbells, this.bottle);
     this.bench = makeBench();
     this.box = makeBox();
-    this.bench.visible = this.box.visible = false;
-    this.scene.add(this.bench, this.box);
+    this.chair = makeChair();
+    this.bench.visible = this.box.visible = this.chair.visible = false;
+    this.scene.add(this.bench, this.box, this.chair);
 
     this.aura = new THREE.PointLight(0xffcd75, 0, 3, 1.5);
     this.scene.add(this.aura);
@@ -189,7 +191,7 @@ export class Stage {
     this.primary = new Set(primary);
     this.secondary = new Set(secondary);
     this.man.showProp(def.prop ?? 'none');
-    for (const [k, o] of Object.entries(this.props)) o.visible = def.prop === k || (k === 'kettlebell' && def.prop === 'kettlebell-goblet');
+    for (const [k, o] of Object.entries(this.props)) o.visible = def.prop === k || (k === 'kettlebell' && (def.prop === 'kettlebell-goblet' || def.prop === 'kettlebell-1'));
     this.bands.forEach((b, i) => (b.visible = !!def.band && i < def.band.length));
     this.mat.visible = !!def.mat;
     this.bar.visible = !!def.hang;
@@ -223,7 +225,7 @@ export class Stage {
     // 2) bersagli delle mani: dalla posa B (braccia distese) appoggiate al pavimento / alla sbarra
     if (def.plantHands || def.hang) {
       this.solve(def.b, false);
-      for (const side of ['L', 'R'] as const) {
+      for (const side of this.planted()) {
         const h = this.man.probeWorld('hand' + side);
         this.handTarget[side].set(h.x, def.hang ? def.hang.bar : (def.handsY ?? this.floorY) + 0.03, h.z);
       }
@@ -237,7 +239,7 @@ export class Stage {
 
     if (resetView) {
       const box = new THREE.Box3();
-      if (this.bench.visible || this.box.visible) box.copy(this.furnitureBox);
+      if (this.bench.visible || this.box.visible || this.chair.visible) box.copy(this.furnitureBox);
       for (const t of [0, 0.5, 1]) {
         this.solve(lerpPose(def.a, def.b, t), true, t);
         box.union(this.man.surfaceBox());
@@ -351,10 +353,16 @@ export class Stage {
 
     if (ik && (def.plantHands || def.hang)) {
       const pole = def.plantHands ?? def.hang!.pole;
-      for (const side of ['L', 'R'] as const) {
+      for (const side of this.planted()) {
         m.solveArmIK(side, this.handTarget[side], new THREE.Vector3(side === 'L' ? pole[0] : -pole[0], pole[1], pole[2]));
       }
     }
+  }
+
+  /** Mani fissate dall'IK (tutte e due, o solo quella di plantSide). */
+  private planted(): ('L' | 'R')[] {
+    const s = this.def?.plantSide;
+    return s ? [s] : ['L', 'R'];
   }
 
   /** Bilanciere, kettlebell, palla e elastici seguono le mani. */
@@ -383,6 +391,17 @@ export class Stage {
       const y = down.negate();
       const x = axis.clone().addScaledVector(y, -axis.dot(y)).normalize();
       o.quaternion.setFromRotationMatrix(this.m4.makeBasis(x, y, new THREE.Vector3().crossVectors(x, y)));
+    } else if (def.prop === 'kettlebell-1') {
+      // una mano: la kettlebell pende verso il basso, spostata verso l'esterno (es. appoggiata sull'avambraccio)
+      const side = def.propHand?.side ?? 'R';
+      const o = this.props.kettlebell;
+      const lat = new THREE.Vector3(side === 'L' ? 1 : -1, 0, 0).applyQuaternion(m.pelvis.getWorldQuaternion(new THREE.Quaternion()));
+      lat.y = 0;
+      if (lat.lengthSq() < 1e-6) lat.set(side === 'L' ? 1 : -1, 0, 0);
+      lat.normalize();
+      o.position.copy(side === 'L' ? gl : gr).addScaledVector(lat, def.propHand?.out ?? 0);
+      const up = new THREE.Vector3(0, 1, 0);
+      o.quaternion.setFromRotationMatrix(this.m4.makeBasis(lat, up, new THREE.Vector3().crossVectors(lat, up)));
     } else if (def.prop === 'medball') {
       this.props.medball.position.copy(c);
     }
@@ -401,7 +420,7 @@ export class Stage {
   }
 
   private placeFurniture(def: ExerciseDef) {
-    this.bench.visible = this.box.visible = false;
+    this.bench.visible = this.box.visible = this.chair.visible = false;
     const f = def.furniture;
     if (!f) return;
     const pose = f.pose === 'a' ? def.a : f.pose === 'b' ? def.b : lerpPose(def.a, def.b, 0.5);
@@ -409,7 +428,7 @@ export class Stage {
     const c = new THREE.Vector3();
     for (const p of f.at) c.add(p === 'handL' || p === 'handR' ? this.handTarget[p.slice(-1) as 'L' | 'R'] : this.man.probeWorld(p));
     c.multiplyScalar(1 / f.at.length);
-    const o = f.kind === 'bench' ? this.bench : this.box;
+    const o = f.kind === 'bench' ? this.bench : f.kind === 'chair' ? this.chair : this.box;
     o.visible = true;
     o.position.set(c.x + (f.dx ?? 0), this.floorY, c.z + (f.dz ?? 0));
     o.rotation.y = f.across ? Math.PI / 2 : 0;
@@ -581,7 +600,7 @@ export class Stage {
     this.man.showProp('none');
     for (const o of Object.values(this.props)) o.visible = false;
     this.bands.forEach((b) => (b.visible = false));
-    this.mat.visible = this.bar.visible = this.bench.visible = this.box.visible = false;
+    this.mat.visible = this.bar.visible = this.bench.visible = this.box.visible = this.chair.visible = false;
     this.free = new FreeController(this.gym, (id) => this.gym.ach(id), (msg, sfx) => this.gym.emit({ msg, sfx }));
     this.gym.flags.free = true;
     this.gym.onEmote = (id) => this.free?.playEmote(id);
@@ -656,7 +675,7 @@ export class Stage {
     this.bands.forEach((b, i) => (b.visible = !down && !!def.band && i < def.band.length));
     if (!down) return;
     if (p === 'barbell') { this.props.barbell.position.set(def.furniture ? this.furnitureBox.min.x - 0.45 : x + 0.75, this.floorY + 0.2, z); this.props.barbell.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2); }
-    if (p === 'kettlebell' || p === 'kettlebell-goblet') { this.props.kettlebell.position.set(x + 0.4, this.floorY + 0.28, z + 0.2); this.props.kettlebell.quaternion.identity(); }
+    if (p === 'kettlebell' || p === 'kettlebell-goblet' || p === 'kettlebell-1') { this.props.kettlebell.position.set(x + 0.4, this.floorY + 0.28, z + 0.2); this.props.kettlebell.quaternion.identity(); }
     if (p === 'medball') this.props.medball.position.set(x + 0.4, this.floorY + 0.12, z + 0.25);
   }
 
@@ -781,6 +800,30 @@ function makeBench() {
     foot.position.set(0, 0.02, z);
     g.add(leg, foot);
   }
+  g.traverse((o) => { o.castShadow = true; o.receiveShadow = true; });
+  return g;
+}
+
+/** Sedia (appoggio per la mano): seduta alta CHAIR_H, schienale verso +z. */
+function makeChair() {
+  const g = new THREE.Group();
+  const wood = toon(0xc28a52), dark = toon(0x8b5a2b);
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.04, 0.42), wood);
+  seat.position.y = CHAIR_H - 0.02;
+  g.add(seat);
+  for (const x of [-0.18, 0.18]) for (const z of [-0.18, 0.18]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.035, CHAIR_H - 0.04, 0.035), dark);
+    leg.position.set(x, (CHAIR_H - 0.04) / 2, z);
+    g.add(leg);
+    if (z > 0) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.45, 0.035), dark);
+      post.position.set(x, CHAIR_H + 0.225, z);
+      g.add(post);
+    }
+  }
+  const back = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.14, 0.03), wood);
+  back.position.set(0, CHAIR_H + 0.36, 0.18);
+  g.add(back);
   g.traverse((o) => { o.castShadow = true; o.receiveShadow = true; });
   return g;
 }
