@@ -154,10 +154,10 @@ function buildCues(tl: Timeline, loop: boolean): CueEvent[] {
     const prev = segs[i - 1];
     if (s.kind === 'phase') {
       // quando si arriva da prep/recupero il "go" sostituisce il cue di fase
-      const fromWait = !prev || prev.kind === 'prep' || prev.kind === 'rest-set' || prev.kind === 'rest-ex' || prev.kind === 'rest';
+      const fromWait = !prev || prev.kind === 'prep' || prev.kind === 'rest-side' || prev.kind === 'rest-set' || prev.kind === 'rest-ex' || prev.kind === 'rest';
       ev.push({ time: s.start, sfx: fromWait ? 'go' : s.phase!.type });
-    } else if (s.kind === 'rest-set' || s.kind === 'rest-ex' || s.kind === 'rest') {
-      ev.push({ time: s.start, sfx: s.kind === 'rest-ex' ? 'set' : s.kind === 'rest-set' ? 'set' : 'rest' });
+    } else if (s.kind === 'rest-set' || s.kind === 'rest-side' || s.kind === 'rest-ex' || s.kind === 'rest') {
+      ev.push({ time: s.start, sfx: s.kind === 'rest' ? 'rest' : 'set' });
     } else if (s.kind === 'done') {
       ev.push({ time: s.start, sfx: 'done' });
     }

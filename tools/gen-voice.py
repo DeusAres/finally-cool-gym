@@ -32,6 +32,11 @@ PHRASES = {
     'tieni': 'Tieni.',
     'serie_completata': 'Serie completata.',
     'esercizio_completato': 'Esercizio completato.',
+    'lato_destro': 'Lato destro.',
+    'lato_sinistro': 'Lato sinistro.',
+    'cambio_lato': 'Cambio lato.',
+    'alternando': 'Alternando i lati.',
+    'per_lato': 'Per lato.',
     'recupero': 'Recupero',
     'secondi': 'secondi.',
     'poi': 'Poi:',
@@ -65,6 +70,12 @@ def exercises():
     return re.findall(r"id: '([a-z0-9_]+)', name: '((?:[^'\\]|\\.)*)'", src)
 
 
+def labels(const):
+    src = (ROOT / 'src' / 'model' / 'variants.ts').read_text()
+    body = re.search(r'export const ' + const + r'[^{]*\{(.*?)\n\}', src, re.S).group(1)
+    return re.findall(r"(\w+): '((?:[^'\\]|\\.)*)'", body)
+
+
 def model():
     CACHE.mkdir(parents=True, exist_ok=True)
     for ext in ('.onnx', '.onnx.json'):
@@ -81,6 +92,8 @@ def main():
     items = {f'p:{k}': v for k, v in PHRASES.items()}
     items.update({f'n:{n}': str(n) if n > 100 else words(n) for n in NUMBERS})
     items.update({f'ex:{i}': name.replace("\\'", "'") for i, name in exercises()})
+    items.update({f'q:{k}': v for k, v in labels('EQUIP_LABEL')})
+    items.update({f'v:{k}': v for k, v in labels('VARIANT_LABEL')})
     rate = voice.config.sample_rate
     pcm = array('h')
     index = {}

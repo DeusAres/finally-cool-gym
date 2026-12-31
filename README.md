@@ -8,8 +8,9 @@ con i muscoli coinvolti evidenziati. Nessun server: i programmi arrivano da file
 
 - **Timer, suoni, voce e modello 3D sincronizzati** su un unico orologio (`AudioContext`), con pausa/ripresa e salto ±ripetizione
 - **Modello 3D ruotabile** (trascina / pizzica), rendering a bassa risoluzione per l'effetto pixel art
-- **39 movimenti** a corpo libero e con attrezzi (manubri, kettlebell, bilanciere, elastico, palla medica, panca, box, sbarra)
+- **42 movimenti** a corpo libero e con attrezzi (manubri, kettlebell, bilanciere, elastico, palla medica, panca, box, sbarra)
 - **Palestra open space** arredata attorno al manichino, con il cielo dell'ora reale alle finestre (qualcosa reagisce al tocco)
+- **Attrezzo, posizione e lato dal CSV**: lo stesso esercizio con manubri, kettlebell, bilanciere o elastico, da seduto, a una gamba, a braccia alterne o un lato per volta; il modello cambia presa e assetto. Superserie, piramidali e carichi
 - **Recuperi e pause vivi**: il manichino posa l'attrezzo e fa cose sue, in palestra capitano eventi a sorpresa (disattivabili)
 - **Esplora**: dalla home giri liberamente in terza persona (joystick su touch; WASD/frecce, Shift corri, Spazio salta, E gesto su PC): palestra, parco con le sbarre da calisthenics e casa open space
 - **Voce sopra la musica**: frasi pre-registrate (Piper, voce `it_IT-paola-medium`, dataset CC0) suonate con Web Audio in sessione *ambient*, così su iOS la musica di altre app non si ferma. Si rigenerano con `python3 tools/gen-voice.py` (serve `pip install piper-tts` e ffmpeg) quando cambiano frasi o esercizi. Disattivando "Sopra la musica" si torna alla sintesi vocale del sistema.
@@ -46,6 +47,7 @@ Il deploy è automatico a ogni push su `main`: il workflow compila e pubblica `d
 | `src/audio.ts` | suoni chiptune (Web Audio) e voce (`speechSynthesis`) |
 | `src/model/mannequin.ts` | manichino procedurale, muscoli, IK delle braccia |
 | `src/model/exercises.ts` | libreria esercizi: posa A (allungato) e B (contratto) |
+| `src/model/variants.ts` | attrezzi, posizioni e lati ammessi per ogni esercizio; costruzione e specchiatura della definizione |
 | `src/model/stage.ts` | scena three.js, camera orbitale, ancoraggio a terra, attrezzi |
 | `src/model/gym.ts` | la palestra attorno al manichino |
 | `src/model/gfx.ts` | helper grafici condivisi (materiali, batch, testi) |
@@ -60,3 +62,4 @@ Il deploy è automatico a ogni push su `main`: il workflow compila e pubblica `d
 
 In `src/model/exercises.ts` definire due pose (`a` = allungato, `b` = contratto) con gli angoli delle articolazioni
 in gradi, il punto di ancoraggio a terra e i muscoli primari/secondari. Le fasi del CSV interpolano fra le due pose.
+Attrezzi alternativi, varianti e lati si dichiarano in `src/model/variants.ts` (tabella `OPT`); poi `python3 tools/gen-voice.py` per la voce.

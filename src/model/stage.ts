@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Mannequin, PAL, toon, type MuscleId } from './mannequin';
-import { BENCH_H, CHAIR_H, lerpPose, mirrorPose, type ExerciseDef } from './exercises';
+import { BENCH_H, CHAIR_H, lerpPose, type ExerciseDef } from './exercises';
 import { Gym, type EggEvent } from './gym';
 import { animPose, IDLE, idleAt, SPECIAL } from './idle';
 import { FreeController, type FreeInput } from './free';
@@ -11,7 +11,7 @@ import { installOutdoor } from './outdoor';
 import { fallbackExercise } from './exercises';
 import { D, H, W } from './gfx';
 import { seen, unlock } from '../achievements';
-import type { Pose } from './mannequin';
+import type { Pose, Prop } from './mannequin';
 
 /** Dove si allena il manichino: centro dell'area di lavoro (x, z) in coordinate della palestra. */
 export type Place = 'gym' | 'park' | 'house';
@@ -23,6 +23,12 @@ export const PLACES: Record<Place, { name: string; at: [number, number] }> = {
 
 const ARM_GROUPS = ['upperArmL', 'upperArmR', 'forearmL', 'forearmR', 'handL', 'handR', 'elbowL', 'elbowR'];
 
+
+/** Mesh da mostrare per ogni attrezzo (i manubri in mano stanno nel manichino). */
+const PROP_MESH: Partial<Record<Prop, string[]>> = {
+  barbell: ['barbell'], medball: ['medball'], 'dumbbell-goblet': ['dumbbell'],
+  kettlebell: ['kettlebell'], 'kettlebell-goblet': ['kettlebell'], 'kettlebell-1': ['kettlebell'], kettlebells: ['kettlebell', 'kettlebell2'],
+};
 
 export class Stage {
   readonly renderer: THREE.WebGLRenderer;
@@ -41,11 +47,11 @@ export class Stage {
   private intensity = 0;
   private raf = 0;
   /** Chiamata a ogni frame prima del render: deve restituire stato (t 0..1) e intensità muscolare. */
-  driver?: () => { t: number; intensity: number; mirror?: boolean; idle?: IdleState | null };
+  driver?: () => { t: number; intensity: number; idle?: IdleState | null };
   /** Eventi "nascosti" (tap sugli oggetti della palestra). */
   onEgg?: (e: EggEvent) => void;
   readonly gym: Gym;
-  private props: Record<'barbell' | 'kettlebell' | 'medball', THREE.Object3D>;
+  private props: Record<'barbell' | 'kettlebell' | 'kettlebell2' | 'medball' | 'dumbbell', THREE.Object3D>;
   private bands: THREE.Mesh[] = [];
   private bench: THREE.Group;
   private box: THREE.Group;
@@ -128,7 +134,7 @@ export class Stage {
     this.bar.visible = false;
     this.scene.add(this.bar);
 
-    this.props = { barbell: makeBarbell(), kettlebell: makeKettlebell(), medball: makeMedball() };
+    this.props = { barbell: makeBarbell(), kettlebell: makeKettlebell(), kettlebell2: makeKettlebell(), medball: makeMedball(), dumbbell: makeBigDumbbell() };
     for (const o of Object.values(this.props)) { o.visible = false; this.scene.add(o); }
     const bandMat = toon(0xb13e53);
     for (let i = 0; i < 2; i++) {
@@ -185,13 +191,23 @@ export class Stage {
     this.camera.updateProjectionMatrix();
   }
 
-  setExercise(def: ExerciseDef, primary: MuscleId[], secondary: MuscleId[], resetView = true) {
-    const changed = this.def?.id !== def.id;
+  /**
+   * resetView = false: stesso esercizio, altra variante o altro lato. Il corpo passa da una posizione
+   * all'altra con una transizione, il mobile resta dov'è e (se `flipView`) la camera va dall'altra parte.
+   */
+  setExercise(def: ExerciseDef & { key?: string }, primary: MuscleId[], secondary: MuscleId[], resetView = true, flipView = false) {
+    const keyOf = (d: (ExerciseDef & { key?: string }) | null) => d && (d.key ?? d.id);
+    const changed = keyOf(this.def) !== keyOf(def);
+    const prev = this.def;
+    const keep = !resetView && changed && prev?.furniture && prev.furniture.kind === def.furniture?.kind ? this.furnitureObj(def)!.position.clone() : null;
+    if (changed && !resetView && prev) { this.man.capture(this.snapFrom); this.swapT = 0; }
+    if (resetView) { this.swapT = 1; this.orbit = null; }
+    if (changed && !resetView && flipView && prev?.view && def.view && Math.sign(prev.view) !== Math.sign(def.view)) this.orbit = { k: 0, from: 0, to: 0, on: false, target: null };
     this.def = def;
     this.primary = new Set(primary);
     this.secondary = new Set(secondary);
-    this.man.showProp(def.prop ?? 'none');
-    for (const [k, o] of Object.entries(this.props)) o.visible = def.prop === k || (k === 'kettlebell' && (def.prop === 'kettlebell-goblet' || def.prop === 'kettlebell-1'));
+    this.man.showProp(def.prop ?? 'none', def.propHand);
+    for (const [k, o] of Object.entries(this.props)) o.visible = PROP_MESH[def.prop ?? 'none']?.includes(k) ?? false;
     this.bands.forEach((b, i) => (b.visible = !!def.band && i < def.band.length));
     this.mat.visible = !!def.mat;
     this.bar.visible = !!def.hang;
@@ -220,7 +236,7 @@ export class Stage {
     this.anchorTarget.copy(this.o);
     this.solve(lerpPose(def.a, def.b, 0.5), false);
     const mid = this.man.surfaceBox().getCenter(new THREE.Vector3());
-    this.anchorTarget.set(2 * this.o.x - mid.x, 0, 2 * this.o.z - mid.z);
+    this.anchorTarget.set(2 * this.o.x - (def.centerX ? this.man.probeWorld('pelvis').x : mid.x), 0, 2 * this.o.z - mid.z);
 
     // 2) bersagli delle mani: dalla posa B (braccia distese) appoggiate al pavimento / alla sbarra
     if (def.plantHands || def.hang) {
@@ -229,21 +245,26 @@ export class Stage {
         const h = this.man.probeWorld('hand' + side);
         this.handTarget[side].set(h.x, def.hang ? def.hang.bar : (def.handsY ?? this.floorY) + 0.03, h.z);
       }
-      if (def.hang) for (const side of ['L', 'R'] as const) this.handTarget[side].set(this.o.x + (side === 'L' ? 1 : -1) * 0.28, def.hang.bar - 0.01, this.o.z + 0.02);
+      if (def.hang) for (const side of ['L', 'R'] as const) this.handTarget[side].set(this.o.x + (side === 'L' ? 1 : -1) * (def.hang.half ?? 0.28), def.hang.bar - 0.01, this.o.z + 0.02);
     }
 
     this.placeFurniture(def);
+    if (keep) {
+      // il mobile non si sposta: è il corpo che si mette dall'altra parte
+      const o = this.furnitureObj(def)!;
+      const d = keep.sub(o.position);
+      o.position.add(d);
+      o.updateMatrixWorld(true);
+      this.furnitureBox.setFromObject(o);
+      for (const v of [this.anchorTarget, this.handTarget.L, this.handTarget.R]) { v.x += d.x; v.z += d.z; }
+    }
     // dove si mette a riposare: accanto a panca/box, altrimenti al centro
     this.idleSpot.set(this.o.x, this.o.z);
     if (def.furniture) this.idleSpot.set(this.furnitureBox.max.x + 0.75, (this.furnitureBox.min.z + this.furnitureBox.max.z) / 2);
 
+    if (this.orbit) this.orbit.target = this.moveBox(def).getCenter(new THREE.Vector3()).setY(this.controls.target.y);
     if (resetView) {
-      const box = new THREE.Box3();
-      if (this.bench.visible || this.box.visible || this.chair.visible) box.copy(this.furnitureBox);
-      for (const t of [0, 0.5, 1]) {
-        this.solve(lerpPose(def.a, def.b, t), true, t);
-        box.union(this.man.surfaceBox());
-      }
+      const box = this.moveBox(def);
       const size = box.getSize(new THREE.Vector3());
       const center = box.getCenter(new THREE.Vector3());
       // tappetino orientato e centrato sotto il corpo
@@ -269,7 +290,27 @@ export class Stage {
   private contactB: Set<string> | null = null;
   private exclude: Set<string> | null = null;
   private handTarget = { L: new THREE.Vector3(), R: new THREE.Vector3() };
-  private mirror = false;
+  /** Transizione tra varianti/lati: posa di partenza e avanzamento 0..1. */
+  private snapFrom: number[] = [];
+  private snapTo: number[] = [];
+  private swapT = 1;
+  private orbit: { k: number; from: number; to: number; on: boolean; target: THREE.Vector3 | null } | null = null;
+
+  /** Ingombro di tutto il movimento, mobile compreso. */
+  private moveBox(def: ExerciseDef) {
+    const box = new THREE.Box3();
+    if (this.bench.visible || this.box.visible || this.chair.visible) box.copy(this.furnitureBox);
+    for (const t of [0, 0.5, 1]) {
+      this.solve(lerpPose(def.a, def.b, t), true, t);
+      box.union(this.man.surfaceBox());
+    }
+    return box;
+  }
+
+  private furnitureObj(def: ExerciseDef) {
+    const k = def.furniture?.kind;
+    return k === 'bench' ? this.bench : k === 'chair' ? this.chair : k === 'box' ? this.box : null;
+  }
 
   private anchorWorld(): THREE.Vector3 {
     const m = this.man;
@@ -278,6 +319,9 @@ export class Stage {
       case 'feet': return m.probeWorld('heelL').add(m.probeWorld('heelR', v)).add(m.probeWorld('toeL', v)).add(m.probeWorld('toeR', v)).multiplyScalar(0.25);
       case 'toes': return m.probeWorld('toeL').add(m.probeWorld('toeR', v)).multiplyScalar(0.5);
       case 'footL': return m.probeWorld('heelL').add(m.probeWorld('toeL', v)).multiplyScalar(0.5);
+      case 'footR': return m.probeWorld('heelR').add(m.probeWorld('toeR', v)).multiplyScalar(0.5);
+      case 'toeL': return m.probeWorld('toeL');
+      case 'toeR': return m.probeWorld('toeR');
       case 'knees': return m.probeWorld('kneeL').add(m.probeWorld('kneeR', v)).multiplyScalar(0.5);
       case 'sacrum': return m.probeWorld('sacrum');
       default: return m.probeWorld('pelvis');
@@ -338,7 +382,8 @@ export class Stage {
       const frame = g.frame === 'chest' ? m.joint3('chest') : m.pelvis;
       for (const side of ['L', 'R'] as const) {
         const sx = side === 'L' ? 1 : -1;
-        const p = this.v1.set(g.a[0] + (g.b[0] - g.a[0]) * t, g.a[1] + (g.b[1] - g.a[1]) * t, g.a[2] + (g.b[2] - g.a[2]) * t);
+        const k = g.still === side ? 0 : t;
+        const p = this.v1.set(g.a[0] + (g.b[0] - g.a[0]) * k, g.a[1] + (g.b[1] - g.a[1]) * k, g.a[2] + (g.b[2] - g.a[2]) * k);
         p.x *= sx;
         frame.localToWorld(p);
         const pole = this.v2.set(sx * g.pole[0], g.pole[1], g.pole[2]);
@@ -391,17 +436,27 @@ export class Stage {
       const y = down.negate();
       const x = axis.clone().addScaledVector(y, -axis.dot(y)).normalize();
       o.quaternion.setFromRotationMatrix(this.m4.makeBasis(x, y, new THREE.Vector3().crossVectors(x, y)));
-    } else if (def.prop === 'kettlebell-1') {
-      // una mano: la kettlebell pende verso il basso, spostata verso l'esterno (es. appoggiata sull'avambraccio)
-      const side = def.propHand?.side ?? 'R';
-      const o = this.props.kettlebell;
-      const lat = new THREE.Vector3(side === 'L' ? 1 : -1, 0, 0).applyQuaternion(m.pelvis.getWorldQuaternion(new THREE.Quaternion()));
-      lat.y = 0;
-      if (lat.lengthSq() < 1e-6) lat.set(side === 'L' ? 1 : -1, 0, 0);
-      lat.normalize();
-      o.position.copy(side === 'L' ? gl : gr).addScaledVector(lat, def.propHand?.out ?? 0);
-      const up = new THREE.Vector3(0, 1, 0);
-      o.quaternion.setFromRotationMatrix(this.m4.makeBasis(lat, up, new THREE.Vector3().crossVectors(lat, up)));
+    } else if (def.prop === 'kettlebell-1' || def.prop === 'kettlebells') {
+      // una per mano: la kettlebell pende verso il basso, spostata verso l'esterno (es. appoggiata sull'avambraccio)
+      const hands: ['L' | 'R', THREE.Object3D][] = def.prop === 'kettlebells'
+        ? [['L', this.props.kettlebell], ['R', this.props.kettlebell2]]
+        : [[def.propHand?.side ?? 'R', this.props.kettlebell]];
+      const q = m.pelvis.getWorldQuaternion(new THREE.Quaternion());
+      for (const [side, o] of hands) {
+        const lat = new THREE.Vector3(side === 'L' ? 1 : -1, 0, 0).applyQuaternion(q);
+        lat.y = 0;
+        if (lat.lengthSq() < 1e-6) lat.set(side === 'L' ? 1 : -1, 0, 0);
+        lat.normalize();
+        // avambraccio puntato in su (spinte): il peso poggia dietro/fuori dall'avambraccio
+        const g = side === 'L' ? gl : gr;
+        const up01 = THREE.MathUtils.clamp((g.y - m.probeWorld('elbow' + side).y) / 0.3, 0, 1);
+        o.position.copy(g).addScaledVector(lat, Math.max(def.propHand?.out ?? 0, 0.07 * up01));
+        const up = new THREE.Vector3(0, 1, 0);
+        o.quaternion.setFromRotationMatrix(this.m4.makeBasis(lat, up, new THREE.Vector3().crossVectors(lat, up)));
+      }
+    } else if (def.prop === 'dumbbell-goblet') {
+      // un manubrio in verticale: le mani tengono il disco superiore
+      this.props.dumbbell.position.copy(c).y -= 0.07;
     } else if (def.prop === 'medball') {
       this.props.medball.position.copy(c);
     }
@@ -431,8 +486,8 @@ export class Stage {
     const o = f.kind === 'bench' ? this.bench : f.kind === 'chair' ? this.chair : this.box;
     o.visible = true;
     o.position.set(c.x + (f.dx ?? 0), this.floorY, c.z + (f.dz ?? 0));
-    o.rotation.y = f.across ? Math.PI / 2 : 0;
-    if (f.kind === 'box') o.scale.y = Math.max(0.05, this.supportY);
+    o.rotation.y = f.across ? Math.PI / 2 : f.turn ? Math.PI : 0;
+    if (f.kind === 'box') o.scale.y = Math.max(0.05, def.support ? this.supportY : def.handsY ?? Math.max(...(def.contactY ?? [0.5])));
     o.updateMatrixWorld(true);
     this.furnitureBox.setFromObject(o);
   }
@@ -492,7 +547,6 @@ export class Stage {
       const s = this.driver();
       this.t = s.t;
       this.intensity = s.intensity;
-      this.mirror = !!s.mirror;
       if (s.idle) this.idle = s.idle;
       const target = s.idle ? 1 : 0;
       this.idleW = THREE.MathUtils.clamp(this.idleW + Math.sign(target - this.idleW) * dt / 0.6, 0, 1);
@@ -502,8 +556,13 @@ export class Stage {
     else if (this.def) {
       const w = this.idleW * this.idleW * (3 - 2 * this.idleW);
       if (w < 1) {
-        const b = this.mirror && this.def.alternate ? mirrorPose(this.def.b) : this.def.b;
-        this.solve(lerpPose(this.def.a, b, this.t), true);
+        this.solve(lerpPose(this.def.a, this.def.b, this.t), true);
+        if (this.swapT < 1) {
+          this.swapT = Math.min(1, this.swapT + dt / 0.4);
+          const k = this.swapT * this.swapT * (3 - 2 * this.swapT);
+          this.man.capture(this.snapTo);
+          this.man.blendCaptured(this.snapFrom, this.snapTo, k);
+        }
         this.placeProps();
         if (w > 0) this.man.capture(this.snapA);
       }
@@ -551,6 +610,19 @@ export class Stage {
   private updateCamera() {
     const c = this.camera, t = this.controls.target;
     if (this.camPulled && c.position.distanceToSquared(this.camShown) < 1e-8) c.position.copy(t).add(this.camOff);
+    if (this.orbit) {
+      // cambio lato: gira davanti al manichino fino alla vista speculare
+      const o = this.orbit;
+      const off = this.camOff.subVectors(c.position, t);
+      if (o.target) t.lerp(o.target, 0.12);
+      const y = off.y;
+      const r = Math.hypot(off.x, off.z);
+      if (!o.on) { o.on = true; o.from = Math.atan2(off.x, off.z); o.to = -o.from; }
+      o.k = Math.min(1, o.k + 0.025);
+      const az = o.from + (o.to - o.from) * o.k * o.k * (3 - 2 * o.k);
+      c.position.set(t.x + Math.sin(az) * r, t.y + y, t.z + Math.cos(az) * r);
+      if (o.k >= 1) this.orbit = null;
+    }
     this.controls.update();
     this.camOff.subVectors(c.position, t);
     const k = this.camLimit(t, this.camOff);
@@ -669,13 +741,17 @@ export class Stage {
     const def = this.def!;
     const p = def.prop ?? 'none';
     const x = this.idleSpot.x, z = this.idleSpot.y;
-    this.man.showProp(down ? 'none' : p);
-    this.floorDumbbells.visible = down && (p === 'dumbbells' || p === 'dumbbells-neutral');
+    this.man.showProp(down ? 'none' : p, def.propHand);
+    this.floorDumbbells.visible = down && (p === 'dumbbells' || p === 'dumbbells-neutral' || p === 'dumbbell-1');
+    this.floorDumbbells.children[1].visible = p !== 'dumbbell-1';
+    this.props.dumbbell.rotation.z = 0;
     this.floorDumbbells.position.set(x + 0.38, this.floorY, z + 0.15);
     this.bands.forEach((b, i) => (b.visible = !down && !!def.band && i < def.band.length));
     if (!down) return;
     if (p === 'barbell') { this.props.barbell.position.set(def.furniture ? this.furnitureBox.min.x - 0.45 : x + 0.75, this.floorY + 0.2, z); this.props.barbell.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2); }
-    if (p === 'kettlebell' || p === 'kettlebell-goblet' || p === 'kettlebell-1') { this.props.kettlebell.position.set(x + 0.4, this.floorY + 0.28, z + 0.2); this.props.kettlebell.quaternion.identity(); }
+    if (p === 'dumbbell-goblet') { this.props.dumbbell.position.set(x + 0.4, this.floorY + 0.075, z + 0.2); this.props.dumbbell.rotation.z = Math.PI / 2; }
+    if (p === 'kettlebells') { this.props.kettlebell2.position.set(x + 0.4, this.floorY + 0.28, z - 0.08); this.props.kettlebell2.quaternion.identity(); }
+    if (p === 'kettlebell' || p === 'kettlebells' || p === 'kettlebell-goblet' || p === 'kettlebell-1') { this.props.kettlebell.position.set(x + 0.4, this.floorY + 0.28, z + 0.2); this.props.kettlebell.quaternion.identity(); }
     if (p === 'medball') this.props.medball.position.set(x + 0.4, this.floorY + 0.12, z + 0.25);
   }
 
@@ -714,6 +790,19 @@ function makeDumbbell() {
     const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.04, 10), toon(PAL.prop));
     plate.rotation.z = Math.PI / 2;
     plate.position.x = e * 0.07;
+    g.add(plate);
+  }
+  g.traverse((o) => (o.castShadow = true));
+  return g;
+}
+
+/** Manubrio grande tenuto in verticale con due mani (goblet, french press). */
+function makeBigDumbbell() {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.2, 8), toon(PAL.prop)));
+  for (const e of [-1, 1]) {
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.065, 12), toon(PAL.prop));
+    plate.position.y = e * 0.085;
     g.add(plate);
   }
   g.traverse((o) => (o.castShadow = true));

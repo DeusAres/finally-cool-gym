@@ -8,7 +8,7 @@ import type { MuscleId, Pose, PoseKey, Prop } from './mannequin';
 
 type V3 = [number, number, number];
 
-export type Anchor = 'feet' | 'footL' | 'toes' | 'knees' | 'sacrum' | 'none';
+export type Anchor = 'feet' | 'footL' | 'footR' | 'toeL' | 'toeR' | 'toes' | 'knees' | 'sacrum' | 'none';
 
 export type Category = 'Gambe' | 'Spinta' | 'Tirata' | 'Braccia e spalle' | 'Core' | 'Cardio';
 
@@ -28,20 +28,22 @@ export interface ExerciseDef {
   plantHands?: [number, number, number];
   /** Solo questa mano è fissata (plantHands/handsY): l'altra segue la posa. */
   plantSide?: 'L' | 'R';
-  /** Kettlebell in una mano sola (prop 'kettlebell-1'): mano e spostamento del corpo della kettlebell verso l'esterno (m). */
-  propHand?: { side: 'L' | 'R'; out?: number };
+  /** Attrezzo in una mano sola (prop '…-1'): mano e spostamento del corpo della kettlebell verso l'esterno (m). */
+  propHand?: { side: 'L' | 'R'; out?: number; neutral?: boolean };
+  /** Presa neutra (palmi uno verso l'altro) per i manubri. */
+  neutral?: boolean;
+  /** Centra in orizzontale sul bacino e non sull'ingombro (così cambiando lato il corpo non scivola). */
+  centerX?: boolean;
   /** Due gruppi di appoggio: il corpo si inclina finché toccano terra entrambi. */
   contacts?: [string[], string[]];
   /** Asse dell'inclinazione per i contatti (x = beccheggio, z = rollio). */
   contactAxis?: 'x' | 'z';
-  /** Alterna destra/sinistra a ogni ripetizione (posa B specchiata nelle ripetizioni pari). */
-  alternate?: boolean;
   /** Esercizio in sospensione alla sbarra (altezza in m), niente appoggio a terra. */
-  hang?: { bar: number; pole: [number, number, number] };
+  hang?: { bar: number; pole: [number, number, number]; /** Mezza distanza tra le mani (default 0.28). */ half?: number };
   /** Elastici: coppie di probe (es. soleL-gripL) collegate da un tubo che si assottiglia allungandosi. */
   band?: [string, string][];
   /** Mani su un attrezzo che segue il corpo (IK ogni frame): punti nel frame di torace/bacino, lato sinistro, da t=0 a t=1. */
-  grip?: { frame: 'chest' | 'pelvis'; a: V3; b: V3; pole: V3 };
+  grip?: { frame: 'chest' | 'pelvis'; a: V3; b: V3; pole: V3; /** Questo braccio resta a t=0. */ still?: 'L' | 'R' };
   /** Altezza dei due gruppi di contatto (default 0 = pavimento): il primo gruppo decide l'altezza del corpo. */
   contactY?: [number, number];
   /** Gruppo che poggia su un attrezzo ad altezza y ('auto' = misurata sulla posa A con l'altro piede a terra). */
@@ -49,7 +51,7 @@ export interface ExerciseDef {
   /** Altezza delle mani a terra (plantHands): default pavimento. */
   handsY?: number;
   /** Panca o box sotto il corpo: centrata sui probe indicati (posa A, B o intermedia), spostata di dx/dz. */
-  furniture?: { kind: 'bench' | 'box' | 'chair'; at: string[]; pose?: 'a' | 'b' | 'mid'; dx?: number; dz?: number; across?: boolean };
+  furniture?: { kind: 'bench' | 'box' | 'chair'; at: string[]; pose?: 'a' | 'b' | 'mid'; dx?: number; dz?: number; across?: boolean; /** Sedia girata di 180° (schienale dietro). */ turn?: boolean };
   /** Angolo azimutale iniziale della camera in gradi (0 = frontale). */
   view?: number;
   cue: string;
@@ -103,7 +105,7 @@ export const CHAIR_H = 0.46;
 const LIST: ExerciseDef[] = [
   // ------------------------------------------------------------ GAMBE
   {
-    id: 'squat', name: 'Squat a corpo libero', category: 'Gambe',
+    id: 'squat', name: 'Squat', category: 'Gambe',
     a: P({ rootX: 38, spine: 6, hipFlex: 122, kn: 118, shFlex: 125, el: 5, hipAbd: 12, hipRot: 12, flatFeet: true }),
     b: P({ shFlex: 88, el: 5, hipAbd: 8, hipRot: 10, flatFeet: true }),
     anchor: 'feet', view: 50,
@@ -111,15 +113,15 @@ const LIST: ExerciseDef[] = [
     cue: 'Talloni a terra, ginocchia in linea con le punte, petto alto.',
   },
   {
-    id: 'sumo_squat', name: 'Squat sumo (goblet)', category: 'Gambe',
-    a: P({ rootX: 16, hipFlex: 96, hipAbd: 36, hipRot: 36, kn: 100, shFlex: 25, shAbd: 12, el: 135, flatFeet: true }),
-    b: P({ hipAbd: 24, hipRot: 34, shFlex: 25, shAbd: 12, el: 135, flatFeet: true }),
-    anchor: 'feet', view: 20,
+    id: 'sumo_squat', name: 'Squat sumo', category: 'Gambe',
+    a: P({ rootX: 16, hipFlex: 96, hipAbd: 36, hipRot: 36, kn: 100, shFlex: 20, shAbd: -4, el: 142, flatFeet: true }),
+    b: P({ hipAbd: 24, hipRot: 34, shFlex: 20, shAbd: -4, el: 142, flatFeet: true }),
+    anchor: 'feet', prop: 'kettlebell-goblet', view: 20,
     primary: ['quads', 'adductors', 'glutes'], secondary: ['hamstrings', 'abs'],
     cue: 'Piedi larghi e punte in fuori, scendi con il busto dritto.',
   },
   {
-    id: 'lunge', name: 'Affondo statico', category: 'Gambe',
+    id: 'lunge', name: 'Affondo', category: 'Gambe',
     a: P({ rootX: 4, hipFlexL: 88, knL: 92, hipFlexR: -14, knR: 96, ankL: -4, ankR: 30, shAbd: 10, el: 10 }),
     b: P({ rootX: 2, hipFlexL: 34, knL: 30, hipFlexR: -28, knR: 30, ankL: -4, ankR: 30, shAbd: 10, el: 10 }),
     anchor: 'footL', contacts: [['footL'], ['footR', 'kneeR']], view: 80,
@@ -127,7 +129,7 @@ const LIST: ExerciseDef[] = [
     cue: 'Busto dritto, il ginocchio posteriore scende verso il pavimento.',
   },
   {
-    id: 'deadlift', name: 'Stacco rumeno con manubri', category: 'Gambe',
+    id: 'deadlift', name: 'Stacco rumeno', category: 'Gambe',
     a: P({ rootX: 72, spine: 4, hipFlex: 82, kn: 18, shFlex: 76, el: 4, neck: -20, flatFeet: true }),
     b: P({ shFlex: 4, el: 4, flatFeet: true }),
     anchor: 'feet', prop: 'dumbbells', view: 80,
@@ -169,7 +171,7 @@ const LIST: ExerciseDef[] = [
     cue: 'Ginocchia a terra, bacino in linea con spalle e ginocchia.',
   },
   {
-    id: 'shoulder_press', name: 'Lento avanti con manubri', category: 'Spinta',
+    id: 'shoulder_press', name: 'Lento avanti', category: 'Spinta',
     a: P({ shAbd: 85, shTwist: 90, el: 95 }),
     b: P({ shAbd: 168, shTwist: 90, el: 12 }),
     anchor: 'feet', prop: 'dumbbells', view: 25,
@@ -195,7 +197,7 @@ const LIST: ExerciseDef[] = [
     cue: 'Parti a braccia distese, porta il mento sopra la sbarra, scendi controllato.',
   },
   {
-    id: 'bent_row', name: 'Rematore con manubri', category: 'Tirata',
+    id: 'bent_row', name: 'Rematore', category: 'Tirata',
     a: P({ rootX: 55, spine: 5, hipFlex: 62, kn: 22, shFlex: 60, el: 5, neck: -25, flatFeet: true }),
     b: P({ rootX: 55, spine: 5, hipFlex: 62, kn: 22, shFlex: -10, el: 72, neck: -25, flatFeet: true }),
     anchor: 'feet', prop: 'dumbbells-neutral', view: 90,
@@ -213,7 +215,7 @@ const LIST: ExerciseDef[] = [
 
   // ------------------------------------------------------------ BRACCIA E SPALLE
   {
-    id: 'curl', name: 'Curl con manubri', category: 'Braccia e spalle',
+    id: 'curl', name: 'Curl', category: 'Braccia e spalle',
     a: P({ ...STAND, el: 6 }),
     b: P({ ...STAND, el: 140, shFlex: 12 }),
     anchor: 'feet', prop: 'dumbbells', view: 60,
@@ -274,7 +276,7 @@ const LIST: ExerciseDef[] = [
     id: 'dead_bug', name: 'Dead bug', category: 'Core',
     a: P({ rootX: -90, shFlex: 90, el: 5, hipFlex: 90, kn: 90 }),
     b: P({ rootX: -90, shFlex: 90, shFlexL: 175, el: 5, hipFlex: 90, kn: 90, hipFlexR: 12, knR: 4 }),
-    anchor: 'sacrum', alternate: true, mat: true, view: 70,
+    anchor: 'sacrum', mat: true, view: 70,
     primary: ['abs'], secondary: ['obliques'],
     cue: 'Schiena a terra, allunga braccio e gamba opposti senza inarcare.',
   },
@@ -282,7 +284,7 @@ const LIST: ExerciseDef[] = [
     id: 'bird_dog', name: 'Bird dog', category: 'Core',
     a: P({ rootX: 90, shFlex: 90, hipFlex: 90, kn: 90, neck: -20 }),
     b: P({ rootX: 90, shFlex: 90, shFlexL: 178, hipFlex: 90, kn: 90, hipFlexR: -2, knR: 4, ankR: 20, neck: -20 }),
-    anchor: 'knees', contacts: [HANDS, KNEES], alternate: true, mat: true, view: 80,
+    anchor: 'knees', contacts: [HANDS, KNEES], mat: true, view: 80,
     primary: ['lower_back', 'glutes'], secondary: ['abs', 'front_delts', 'hamstrings'],
     cue: 'Bacino fermo, allunga braccio e gamba opposti, schiena piatta.',
   },
@@ -308,7 +310,7 @@ const LIST: ExerciseDef[] = [
     id: 'mountain_climber', name: 'Mountain climber', category: 'Cardio',
     a: P({ rootX: 68, shFlex: 68, shAbd: 10, ank: 45, neck: -10 }),
     b: P({ rootX: 68, shFlex: 68, shAbd: 10, ank: 45, hipFlexL: 105, knL: 120, ankL: 30, neck: -10 }),
-    anchor: 'toes', plantHands: PUSH_POLE, alternate: true, view: 75,
+    anchor: 'toes', plantHands: PUSH_POLE, view: 75,
     primary: ['abs', 'front_delts'], secondary: ['quads', 'obliques', 'chest'],
     cue: 'Spalle sopra le mani, porta il ginocchio al petto alternando le gambe.',
   },
@@ -323,7 +325,7 @@ const LIST: ExerciseDef[] = [
     cue: 'Spinta esplosiva delle anche, braccia rilassate: la kettlebell sale per inerzia.',
   },
   {
-    id: 'goblet_squat', name: 'Goblet squat con kettlebell', category: 'Gambe',
+    id: 'goblet_squat', name: 'Goblet squat', category: 'Gambe',
     a: P({ rootX: 30, spine: 4, hipFlex: 118, kn: 122, hipAbd: 14, hipRot: 14, shFlex: 18, shAbd: -4, el: 142, flatFeet: true }),
     b: P({ hipAbd: 8, hipRot: 10, shFlex: 22, shAbd: -4, el: 142, flatFeet: true }),
     anchor: 'feet', prop: 'kettlebell-goblet', view: 50,
@@ -355,7 +357,7 @@ const LIST: ExerciseDef[] = [
     cue: 'Piede dietro sulla panca, scendi in verticale con il peso sulla gamba davanti.',
   },
   {
-    id: 'hip_thrust', name: 'Hip thrust con bilanciere', category: 'Gambe',
+    id: 'hip_thrust', name: 'Hip thrust', category: 'Gambe',
     a: P({ rootX: -62, hipFlex: 92, kn: 92, shAbd: 30, el: 30, flatFeet: true }),
     b: P({ rootX: -98, hipFlex: 4, kn: 92, shAbd: 30, el: 30, neck: 14, flatFeet: true }),
     anchor: 'feet', contacts: [['chest'], FEET], contactY: [BENCH_H, 0], prop: 'barbell',
@@ -365,7 +367,7 @@ const LIST: ExerciseDef[] = [
     cue: 'Scapole sulla panca, spingi coi talloni fino ad allineare busto e cosce.',
   },
   {
-    id: 'bench_press', name: 'Panca piana con bilanciere', category: 'Spinta',
+    id: 'bench_press', name: 'Panca piana', category: 'Spinta',
     a: P({ rootX: -90, hipFlex: -14, kn: 88, shAbd: 60, el: 90, flatFeet: true }),
     b: P({ rootX: -90, hipFlex: -14, kn: 88, shFlex: 90, el: 4, flatFeet: true }),
     anchor: 'sacrum', contacts: [['chest', 'pelvis'], FEET], contactY: [BENCH_H, 0], prop: 'barbell',
@@ -375,7 +377,7 @@ const LIST: ExerciseDef[] = [
     cue: 'Scapole addotte, piedi a terra, bilanciere sulla linea del petto.',
   },
   {
-    id: 'incline_pushup', name: 'Piegamenti inclinati (mani sulla panca)', category: 'Spinta',
+    id: 'incline_pushup', name: 'Piegamenti inclinati', category: 'Spinta',
     a: P({ rootX: 58, shFlex: 58, shAbd: 12, ank: 30, neck: -10 }),
     b: P({ rootX: 48, shFlex: 48, shAbd: 12, ank: 28, neck: -10 }),
     anchor: 'toes', plantHands: PUSH_POLE, handsY: BENCH_H, furniture: { kind: 'bench', at: ['handL', 'handR'], pose: 'b', dz: 0.05, across: true }, view: 75,
@@ -431,7 +433,7 @@ const LIST: ExerciseDef[] = [
     cue: 'Elastico sotto i piedi, gomiti fermi, controlla anche la discesa.',
   },
   {
-    id: 'kb_floor_press', name: 'Floor press con kettlebell', category: 'Spinta',
+    id: 'kb_floor_press', name: 'Floor press', category: 'Spinta',
     a: P({ rootX: -90, hipFlex: 50, kn: 95, shAbdL: 12, elL: 5, shAbdR: 45, elR: 90, flatFeet: true }),
     b: P({ rootX: -90, hipFlex: 50, kn: 95, shAbdL: 12, elL: 5, shFlexR: 90, shAbdR: 6, elR: 6, flatFeet: true }),
     anchor: 'sacrum', contacts: [['chest', 'pelvis'], FEET], mat: true,
@@ -440,7 +442,7 @@ const LIST: ExerciseDef[] = [
     cue: 'Gomito a circa 45° dal busto e non largo; ferma il tricipite a terra per un attimo prima di spingere; costole chiuse e lombare non inarcata.',
   },
   {
-    id: 'kb_supported_row', name: 'Rematore a un braccio con appoggio', category: 'Tirata',
+    id: 'kb_supported_row', name: 'Rematore in appoggio', category: 'Tirata',
     a: P({ rootX: 60, spine: 4, hipFlexL: 74, knL: 30, hipFlexR: 50, knR: 14, shFlexL: 78, shAbdL: 4, elL: 8, shFlexR: 62, shAbdR: 4, elR: 4, neck: -25, flatFeet: true }),
     b: P({ rootX: 60, spine: 4, hipFlexL: 74, knL: 30, hipFlexR: 50, knR: 14, shFlexL: 78, shAbdL: 4, elL: 8, shFlexR: -12, shAbdR: 8, elR: 96, neck: -25, flatFeet: true }),
     anchor: 'feet', contacts: [['footL'], ['footR']],

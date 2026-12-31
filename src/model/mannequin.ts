@@ -14,7 +14,7 @@ export type PoseKey =
 
 export type Pose = Partial<Record<PoseKey, number>>;
 /** Attrezzo impugnato: i manubri sono attaccati agli avambracci, gli altri li posiziona lo Stage tra le mani. */
-export type Prop = 'none' | 'dumbbells' | 'dumbbells-neutral' | 'kettlebell' | 'kettlebell-goblet' | 'kettlebell-1' | 'barbell' | 'medball';
+export type Prop = 'none' | 'dumbbells' | 'dumbbells-neutral' | 'kettlebell' | 'kettlebell-goblet' | 'kettlebell-1' | 'kettlebells' | 'dumbbell-1' | 'dumbbell-goblet' | 'barbell' | 'medball';
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 export const MUSCLES = {
@@ -320,11 +320,12 @@ export class Mannequin {
     }
   }
 
-  showProp(name: Prop) {
-    const on = name === 'dumbbells' || name === 'dumbbells-neutral';
-    for (const k of ['dumbbellL', 'dumbbellR']) {
-      this.propsGroup[k].visible = on;
-      this.propsGroup[k].rotation.y = name === 'dumbbells-neutral' ? Math.PI / 2 : 0;
+  showProp(name: Prop, hand?: { side: 'L' | 'R'; neutral?: boolean }) {
+    const two = name === 'dumbbells' || name === 'dumbbells-neutral';
+    for (const side of ['L', 'R'] as const) {
+      const g = this.propsGroup['dumbbell' + side];
+      g.visible = two || (name === 'dumbbell-1' && (hand?.side ?? 'R') === side);
+      g.rotation.y = name === 'dumbbells-neutral' || (name === 'dumbbell-1' && hand?.neutral) ? Math.PI / 2 : 0;
     }
   }
 

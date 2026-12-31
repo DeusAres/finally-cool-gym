@@ -5,7 +5,11 @@ import './style.css';
 import demoCsv from './demo.csv?raw';
 import { AudioEngine, hasClip, numClip, Voice, type Speech } from './audio';
 import { claudePrompt, COLUMNS, CSV_HEADER, EXAMPLE } from './format';
-import { EXERCISES, fallbackExercise, type ExerciseDef } from './model/exercises';
+import { EXERCISES } from './model/exercises';
+import {
+  displayName, EQUIP_LABEL, equipOptions, FURN_LABEL, resolveDef, SIDE_LABEL, sideModes, toolOf, VARIANT_LABEL, variantOptions, fit,
+  type Equip, type Side, type SideMode, type VariantId,
+} from './model/variants';
 import { MUSCLES, normalizeMuscle, type MuscleId } from './model/mannequin';
 import { PLACES, Stage, type IdleState, type Place } from './model/stage';
 import { ACHIEVEMENTS, onUnlock, unlock, unlocked } from './achievements';
@@ -14,7 +18,7 @@ import type { Sfx } from './audio';
 import { Player } from './player';
 import { setupUpdates, versionLabel } from './update';
 import {
-  buildTimeline, formatTime, parsePhases, parseProgramCsv, PHASE_LABEL, segmentAt,
+  buildTimeline, formatTime, loadOf, parsePhases, parseProgramCsv, PHASE_LABEL, repsOf, segmentAt, sideMode, variantOf, volumeLabel,
   type ExerciseRow, type Program, type Segment, type Timeline,
 } from './program';
 
@@ -159,8 +163,9 @@ watchSecretCode((on) => { audio.unlock(); audio.play('power'); toast(on ? '✦ M
 
 // ------------------------------------------------------------ helpers esercizi
 
-function resolveExercise(row: Pick<ExerciseRow, 'exerciseId' | 'name' | 'muscles'>) {
-  const def: ExerciseDef = EXERCISES[row.exerciseId] ?? fallbackExercise(row.exerciseId, row.name);
+/** Definizione concreta (attrezzo + posizione + lato) per una riga, nel momento indicato della timeline. */
+function resolveExercise(row: ExerciseRow, now: { variant: VariantId | ''; side?: Side } = { variant: variantOf(row, 1, 1) }) {
+  const def = resolveDef(row.exerciseId, row.name, { equip: row.equip, furn: row.furn, variant: now.variant }, now.side);
   let primary: MuscleId[] = def.primary, secondary: MuscleId[] = def.secondary;
   if (row.muscles.length) {
     primary = []; secondary = [];
@@ -171,6 +176,24 @@ function resolveExercise(row: Pick<ExerciseRow, 'exerciseId' | 'name' | 'muscles
     }
   }
   return { def, primary, secondary };
+}
+
+const SIDE_MODE_LABEL: Record<SideMode, string> = { both: 'insieme', left: 'solo sinistra', right: 'solo destra', alt: 'alterna ogni ripetizione', alt_set: 'alterna ogni serie', each: 'una serie per lato' };
+
+/** Attrezzo, posizioni e lati di una riga, solo se dicono qualcosa. */
+function setupChips(row: ExerciseRow) {
+  if (!EXERCISES[row.exerciseId]) return '';
+  const out: string[] = [];
+  const f = fit(row.exerciseId, { equip: row.equip, furn: row.furn, variant: '' });
+  if (f.equip !== 'none') out.push(EQUIP_LABEL[f.equip].replace(/^con (un )?/, ''));
+  const furn = f.furn ?? EXERCISES[f.id].furniture?.kind;
+  if (furn) out.push(FURN_LABEL[furn]);
+  const vs = (row.variants ?? []).filter((v, _i, a) => v || a.length > 1);
+  if (vs.length) out.push(vs.map((v) => (v ? VARIANT_LABEL[v] : 'standard')).join(row.variantEvery === 'set' ? ' → ' : ' / '));
+  const m = sideMode(row);
+  if (m !== 'both') out.push(SIDE_MODE_LABEL[m]);
+  if (row.loads) out.push(row.loads.join(' → '));
+  return out.map((o) => `<span class="chip setup">${esc(o)}</span>`).join('');
 }
 
 function phaseChips(row: ExerciseRow, active = -1) {
@@ -230,6 +253,7 @@ function home() {
         </div>
       </div>
       <div class="errors" id="errors"></div>
+      <div class="warnings" id="warnings"></div>
       <div class="row">
         <button class="btn" id="paste-open">Incolla testo</button>
         <button class="btn" id="demo">Carica demo</button>
@@ -286,8 +310,9 @@ function home() {
   renderProgs();
 
   const importCsv = (text: string, source: string) => {
-    const { programs: ps, errors } = parseProgramCsv(text);
-    $('#errors', el).textContent = errors.length ? `${source}:\n` + errors.join('\n') : '';
+    const { programs: ps, errors, warnings } = parseProgramCsv(text);
+    $('#warnings', el).textContent = warnings.length ? `Caricato, ma controlla:\n${warnings.join('\n')}` : '';
+    $('#errors', el).textContent = errors.length ? `${source}, righe scartate:\n` + errors.join('\n') : '';
     if (!ps.length) { if (!errors.length) $('#errors', el).textContent = 'Nessun esercizio valido trovato.'; return false; }
     for (const p of ps) {
       const i = programs.findIndex((q) => q.name === p.name);
@@ -475,17 +500,18 @@ function programView(p: Program) {
   const rows = p.rows.map((r) => {
     if (r.kind === 'rest') return `<div class="panel rest-card">⏸ RECUPERO ${formatTime(r.duration)} ${r.notes ? '· ' + esc(r.notes) : ''}</div>`;
     exI++;
-    const { def, primary, secondary } = resolveExercise(r);
+    const { primary, secondary } = resolveExercise(r);
     const known = !!EXERCISES[r.exerciseId];
+    const grouped = r.group && [tl.exercises[exI - 1], tl.exercises[exI + 1]].some((x) => x?.group === r.group);
     const repDur = r.phases.reduce((a, b) => a + b.duration, 0);
-    return `<div class="panel ex-card">
+    return `<div class="panel ex-card${grouped ? ' grouped' : ''}">
       <div class="stack" style="gap:6px">
         <h3>${esc(r.name)}</h3>
-        <div class="meta">${r.sets} × ${r.reps} rip · ${repDur}s/rip · rec. serie ${r.restSets}s${r.restReps ? ` · pausa rip ${r.restReps}s` : ''} · dopo ${r.restAfter}s</div>
-        <div class="chips">${phaseChips(r)}</div>
+        <div class="meta">${grouped ? `superserie ${esc(r.group!)} · ` : ''}${volumeLabel(r)} · ${repDur}s/rip · rec. serie ${r.restSets}s${r.restReps ? ` · pausa rip ${r.restReps}s` : ''} · dopo ${r.restAfter}s</div>
+        <div class="chips">${setupChips(r)}${phaseChips(r)}</div>
         <div class="chips">${muscleChips(primary, secondary)}</div>
         ${r.notes ? `<div class="muted small">${esc(r.notes)}</div>` : ''}
-        ${known ? '' : `<div class="small" style="color:var(--c4)">"${esc(def.id)}" non è in libreria: manichino generico</div>`}
+        ${known ? '' : `<div class="small" style="color:var(--c4)">"${esc(r.exerciseId)}" non è in libreria: manichino generico</div>`}
       </div>
       <button class="btn ghost" data-study="${exI}">Studia</button>
     </div>`;
@@ -529,7 +555,7 @@ function libraryView() {
     ${[...new Set(Object.values(EXERCISES).map((e) => e.category))].map((cat) => `
       <h3 style="margin:16px 4px 8px;color:var(--c4)">${esc(cat.toUpperCase())}</h3>
       <div class="lib">${Object.values(EXERCISES).filter((e) => e.category === cat).map((e) => `<button class="btn" data-ex="${e.id}">${esc(e.name)}</button>`).join('')}</div>`).join('')}
-    <p class="muted">L'id da usare nel CSV è quello tra parentesi nella schermata dell'esercizio. I movimenti alternati (dx/sx) cambiano lato a ogni ripetizione.</p>
+    <p class="muted">L'id da usare nel CSV è quello tra parentesi nella schermata dell'esercizio. Aprine uno per provare attrezzi, posizioni e lati: sotto trovi i valori da scrivere nel CSV.</p>
   </div>`);
   el.onclick = (e) => {
     const t = (e.target as HTMLElement).closest('button');
@@ -539,11 +565,11 @@ function libraryView() {
       const d = EXERCISES[t.dataset.ex];
       const isStatic = JSON.stringify(d.a) === JSON.stringify(d.b);
       const row: ExerciseRow = {
-        kind: 'exercise', exerciseId: d.id, name: d.name, sets: 1, reps: d.alternate ? 2 : 1,
+        kind: 'exercise', exerciseId: d.id, name: d.name, sets: 1, reps: 1,
         phases: parsePhases(isStatic ? 'hold:4' : 'con:1.5|hold:0.8|ecc:2'),
         restReps: 0, restSets: 0, restAfter: 0, prep: 0, muscles: [], notes: '',
       };
-      previewView(row, libraryView);
+      previewView(row, libraryView, true);
     }
   };
 }
@@ -557,20 +583,32 @@ function stageHtml() {
   </div>`;
 }
 
-function previewView(row: ExerciseRow, back: () => void) {
+/** Una "giostra" che mostra tutto quello che la riga prevede: ogni lato e ogni posizione, una volta. */
+function previewTimeline(row: ExerciseRow, k = 1) {
+  const m = sideMode(row);
+  const reps = (m === 'alt' || m === 'alt_set' ? 2 : 1) * (row.variants?.length || 1);
+  const r: ExerciseRow = {
+    ...row, sets: 1, reps, repsPerSet: undefined, group: undefined, prep: 0, restReps: 0, restSets: 0, restAfter: 0, restSides: 1,
+    side: m === 'alt_set' ? 'alt' : m, variantEvery: 'rep', phases: row.phases.map((p) => ({ ...p, duration: p.duration * k })),
+  };
+  return buildTimeline({ name: 'preview', rows: [r] }, { loop: true });
+}
+
+/** pick = dalla libreria: si possono provare attrezzi, posizioni e lati. */
+function previewView(row: ExerciseRow, back: () => void, pick = false) {
   const { def, primary, secondary } = resolveExercise(row);
-  const prog: Program = { name: 'preview', rows: [{ ...row, sets: 1, reps: def.alternate ? 2 : 1, prep: 0, restReps: 0, restSets: 0, restAfter: 0 }] };
-  const tl = buildTimeline(prog, { loop: true });
+  let tl = previewTimeline(row);
 
   const el = mount(`
   <div class="preview">
-    <div class="head"><button class="btn ghost icon" id="back">◀</button><div class="name">${esc(row.name)} <span class="muted small">(${esc(row.exerciseId)})</span></div></div>
+    <div class="head"><button class="btn ghost icon" id="back">◀</button><div class="name"><span id="pvname">${esc(row.name)}</span> <span class="muted small">(${esc(row.exerciseId)})</span></div></div>
     ${stageHtml()}
     <div class="foot">
       <div class="phase-box" id="pbox"><div class="phase-line"><span class="phase-name" id="pname">-</span><span class="phase-time" id="ptime"></span></div><div class="bar"><i id="pbar"></i></div></div>
       <div class="chips" id="chips">${phaseChips(row)}</div>
-      <div class="chips">${muscleChips(primary, secondary)}</div>
-      <div class="cue">${esc(row.notes || def.cue)}</div>
+      ${pick ? '<div class="picker" id="picker"></div>' : `<div class="chips">${setupChips(row)}</div>`}
+      <div class="chips" id="mus">${muscleChips(primary, secondary)}</div>
+      <div class="cue" id="cue">${esc(row.notes || def.cue)}</div>
       <div class="controls">
         <button class="btn icon play" id="play">❚❚</button>
         <button class="btn icon ${settings.sfx ? 'on' : 'ghost'}" id="sfx">♪</button>
@@ -580,26 +618,41 @@ function previewView(row: ExerciseRow, back: () => void) {
   </div>`);
 
   const stage = makeStage($('#stage', el));
-  stage.setExercise(def, primary, secondary);
   // in anteprima niente voce, solo suoni (se attivi)
   const prevVoice = voice.on;
   voice.on = false;
   let slow = false;
   let player = new Player(tl, audio, voice, { loop: true });
-  let slowTl: Timeline | null = null;
+  const show = follower(stage, el);
 
   const makePlayer = () => {
     player.destroy();
-    const r = slow ? { ...row, phases: row.phases.map((p) => ({ ...p, duration: p.duration * 2 })) } : row;
-    slowTl = buildTimeline({ name: 'preview', rows: [{ ...r, sets: 1, reps: def.alternate ? 2 : 1, prep: 0, restReps: 0, restSets: 0, restAfter: 0 }] }, { loop: true });
-    player = new Player(slowTl, audio, voice, { loop: true });
+    tl = previewTimeline(row, slow ? 2 : 1);
+    player = new Player(tl, audio, voice, { loop: true });
     player.play();
+    $('#play', el).textContent = '❚❚';
   };
 
+  const renderPicker = () => {
+    const c = { equip: row.equip, variant: row.variants?.[0] };
+    const line = (k: string, col: string, opts: [string, string][], cur: string) => (opts.length < 2 ? '' :
+      `<div class="pick"><span class="muted small">${col}</span>${opts.map(([v, l]) => `<button class="chip${v === cur ? ' active' : ''}" data-${k}="${v}" title="${v}">${esc(l)}</button>`).join('')}</div>`);
+    const modes = sideModes(row.exerciseId, c);
+    $('#picker', el).innerHTML =
+      line('eq', 'equipment', equipOptions(row.exerciseId).map((e) => [e, e]), row.equip ?? toolOf(row.exerciseId)) +
+      line('va', 'variant', [['', 'standard'], ...variantOptions(row.exerciseId).map((v) => [v, v] as [string, string])], c.variant ?? '') +
+      line('si', 'side', modes.map((m) => [m, m]), sideMode(row));
+    const r = resolveExercise(row);
+    $('#pvname', el).textContent = displayName(row.exerciseId, c);
+    $('#mus', el).innerHTML = muscleChips(r.primary, r.secondary);
+    $('#cue', el).textContent = r.def.cue;
+  };
+  if (pick) renderPicker();
+
   stage.driver = () => {
-    const tlx = slowTl ?? tl;
-    const st = modelState(tlx, player.pos);
+    const st = modelState(tl, player.pos);
     const s = st.s;
+    show(row, s);
     const pb = $('#pbox', el);
     const kind = s.kind === 'phase' ? s.phase!.type : 'rest';
     if (pb.dataset.k !== kind + s.phaseIdx) {
@@ -610,7 +663,7 @@ function previewView(row: ExerciseRow, back: () => void) {
     }
     $('#ptime', el).textContent = s.kind === 'phase' ? Math.max(0, s.end - player.pos).toFixed(1) : '';
     $('#pbar', el).style.width = (st.p * 100).toFixed(1) + '%';
-    return { t: st.t, intensity: st.intensity, mirror: st.s.rep % 2 === 0, idle: life(player.playing, st, player.pos) };
+    return { t: st.t, intensity: st.intensity, idle: life(player.playing, st, player.pos) };
   };
   const life = lifeDriver(stage);
 
@@ -619,11 +672,22 @@ function previewView(row: ExerciseRow, back: () => void) {
   el.onclick = (e) => {
     const t = (e.target as HTMLElement).closest('button');
     if (!t) return;
+    const { eq, va, si } = t.dataset;
+    if (eq !== undefined || va !== undefined || si !== undefined) {
+      if (eq !== undefined) row.equip = eq as Equip;
+      if (va !== undefined) row.variants = va ? [va as VariantId] : undefined;
+      if (si !== undefined) row.side = si as SideMode;
+      // combinazione impossibile: torna allo standard e lo dice
+      const f = fit(row.exerciseId, { equip: row.equip, variant: row.variants?.[0] });
+      if (f.notes.length) { toast(f.notes[0]); row.variants = undefined; }
+      renderPicker(); makePlayer();
+      return;
+    }
     if (t.id === 'back') back();
     else if (t.id === 'play') { player.toggle(); t.textContent = player.playing ? '❚❚' : '▶'; }
     else if (t.id === 'reset-view') stage.resetView();
     else if (t.id === 'sfx') { settings.sfx = !settings.sfx; applySettings(); t.className = `btn icon ${settings.sfx ? 'on' : 'ghost'}`; }
-    else if (t.id === 'slow') { slow = !slow; t.className = `btn ${slow ? 'on' : 'ghost'}`; makePlayer(); $('#play', el).textContent = '❚❚'; }
+    else if (t.id === 'slow') { slow = !slow; t.className = `btn ${slow ? 'on' : 'ghost'}`; makePlayer(); }
   };
 
   cleanup = () => {
@@ -633,14 +697,37 @@ function previewView(row: ExerciseRow, back: () => void) {
   };
 }
 
+/** Tiene il modello allineato a esercizio, posizione e lato del segmento, e mostra l'etichetta del lato. */
+function follower(stage: Stage, el: HTMLElement) {
+  const badge = document.createElement('div');
+  badge.className = 'side-badge';
+  $('#stage', el).appendChild(badge);
+  let cur: ExerciseRow | null = null, key = '';
+  return (row: ExerciseRow, seg: Segment) => {
+    const { def, primary, secondary } = resolveExercise(row, seg);
+    if (row === cur && def.key === key) return;
+    // la camera cambia lato solo se ci si resta per un po' (non a ogni ripetizione)
+    stage.setExercise(def, primary, secondary, row !== cur, seg.mode !== 'alt');
+    cur = row; key = def.key;
+    const v = (row.variants?.length ?? 0) > 1 ? (seg.variant ? VARIANT_LABEL[seg.variant] : 'standard') : '';
+    badge.textContent = [seg.mode !== 'both' && seg.side ? SIDE_LABEL[seg.side] : '', v].filter(Boolean).join(' · ');
+    badge.dataset.side = seg.mode !== 'both' ? seg.side ?? '' : '';
+  };
+}
+
 // ------------------------------------------------------------ ALLENAMENTO
 
 const NUM = ['zero', 'uno', 'due', 'tre', 'quattro', 'cinque', 'sei', 'sette', 'otto', 'nove', 'dieci'];
 
-/** Nome dell'esercizio come clip registrata (se è uno della libreria). */
+/** Nome dell'esercizio (con posizione e attrezzo) come clip registrate, se è uno della libreria. */
 function exClip(ex: ExerciseRow): string[] {
-  const k = `ex:${resolveExercise(ex).def.id}`;
-  return hasClip(k) ? [k] : [];
+  if (!EXERCISES[ex.exerciseId]) return [];
+  const v = ex.variants?.length === 1 ? ex.variants[0] : '';
+  const f = fit(ex.exerciseId, { equip: ex.equip, furn: ex.furn, variant: v });
+  const parts = [`ex:${f.id}`];
+  if (f.variant) parts.push(`v:${f.variant}`);
+  if (displayName(f.id, { equip: f.equip }).endsWith(EQUIP_LABEL[f.equip])) parts.push(`q:${f.equip}`);
+  return parts.filter(hasClip);
 }
 
 function speakFor(seg: Segment, tl: Timeline): Speech | null {
@@ -648,26 +735,41 @@ function speakFor(seg: Segment, tl: Timeline): Speech | null {
   const secs = Math.round(seg.end - seg.start);
   const rec = ['p:recupero', numClip(secs), 'p:secondi'];
   const next = exClip(ex);
+  const say = (...x: (Speech | null | false)[]): Speech => {
+    const l = x.filter((y): y is Speech => !!y);
+    return { text: l.map((y) => y.text).join(' '), parts: l.flatMap((y) => y.parts ?? []) };
+  };
+  // cosa cambia nella serie che arriva: lato, posizione, numero di ripetizioni
+  const side: Speech | null = seg.mode === 'both' ? null
+    : seg.mode === 'alt' ? { text: 'Alternando i lati.', parts: ['p:alternando'] }
+    : seg.side === 'L' ? { text: 'Lato sinistro.', parts: ['p:lato_sinistro'] } : { text: 'Lato destro.', parts: ['p:lato_destro'] };
+  const manyV = (ex.variants?.length ?? 0) > 1 && ex.variantEvery === 'set' && seg.variant;
+  const variant: Speech | null = manyV ? { text: `${VARIANT_LABEL[seg.variant as VariantId]}.`, parts: [`v:${seg.variant}`] } : null;
+  const repsTxt: Speech | null = seg.reps > 1 ? { text: `${seg.reps} ripetizioni.`, parts: [numClip(seg.reps), 'p:ripetizioni'] } : null;
   switch (seg.kind) {
     case 'prep':
-      return {
-        text: `${ex.name}. ${ex.sets > 1 ? ex.sets + ' serie da ' : ''}${ex.reps > 1 ? ex.reps + ' ripetizioni' : ''}. In posizione.`,
-        parts: [...(next.length ? next : ['p:prossimo']), ...(ex.sets > 1 ? [numClip(ex.sets), 'p:serie_da'] : []), ...(ex.reps > 1 ? [numClip(ex.reps), 'p:ripetizioni'] : []), 'p:in_posizione'],
-      };
+      return say(
+        { text: `${ex.name}.`, parts: next.length ? next : ['p:prossimo'] },
+        ex.sets > 1 && !ex.repsPerSet && { text: `${ex.sets} serie da`, parts: [numClip(ex.sets), 'p:serie_da'] },
+        repsTxt, seg.mode === 'each' && { text: 'Per lato.', parts: ['p:per_lato'] },
+        variant, side, { text: 'In posizione.', parts: ['p:in_posizione'] });
     case 'phase': {
       if (seg.phaseIdx === 0) {
-        if (ex.reps === 1) return seg.set > 1 || ex.sets > 1 ? { text: `Serie ${seg.set}`, parts: ['p:serie', numClip(seg.set)] } : { text: 'Via', parts: ['p:via'] };
-        if (seg.rep === ex.reps) return { text: 'Ultima!', parts: ['p:ultima'] };
+        if (seg.reps === 1) return seg.set > 1 || ex.sets > 1 ? { text: `Serie ${seg.set}`, parts: ['p:serie', numClip(seg.set)] } : { text: 'Via', parts: ['p:via'] };
+        if (seg.rep === seg.reps) return { text: 'Ultima!', parts: ['p:ultima'] };
         return { text: NUM[seg.rep] ?? String(seg.rep), parts: [numClip(seg.rep)] };
       }
       if (!settings.voicePhases) return null;
       const w = ({ con: 'contrai', ecc: 'rilascia', hold: 'tieni' } as const)[seg.phase!.type];
       return { text: w, parts: [`p:${w}`] };
     }
+    case 'rest-side':
+      return say({ text: 'Cambio lato.', parts: ['p:cambio_lato'] }, side);
     case 'rest-set':
-      return { text: `Serie completata. Recupero ${secs} secondi.`, parts: ['p:serie_completata', ...rec] };
+      return say({ text: `Serie completata. Recupero ${secs} secondi.`, parts: ['p:serie_completata', ...rec] },
+        !!ex.repsPerSet && seg.reps !== repsOf(ex, seg.set - 1) && repsTxt, variant, (seg.mode === 'alt_set' || seg.mode === 'each') && side);
     case 'rest-ex':
-      return { text: `Esercizio completato. Recupero ${secs} secondi. Poi: ${ex.name}.`, parts: ['p:esercizio_completato', ...rec, ...(next.length ? ['p:poi', ...next] : [])] };
+      return { text: `${seg.set > 1 || seg.label === 'CAMBIO' ? 'Serie' : 'Esercizio'} ${seg.set > 1 || seg.label === 'CAMBIO' ? 'completata' : 'completato'}. Recupero ${secs} secondi. Poi: ${ex.name}.`, parts: [seg.set > 1 || seg.label === 'CAMBIO' ? 'p:serie_completata' : 'p:esercizio_completato', ...rec, ...(next.length ? ['p:poi', ...next] : [])] };
     case 'rest':
       return { text: `Recupero ${secs} secondi. Poi: ${ex.name}.`, parts: [...rec, ...(next.length ? ['p:poi', ...next] : [])] };
     case 'rest-rep':
@@ -710,7 +812,6 @@ function workoutView(p: Program) {
 
   const stage = makeStage($('#stage', el));
   const player = new Player(tl, audio, voice, { speak: speakFor });
-  let curEx = -1;
   let wake: WakeLockSentinel | null = null;
   const overlay = document.createElement('div');
   overlay.className = 'overlay-label';
@@ -722,23 +823,18 @@ function workoutView(p: Program) {
   const onVis = () => { if (document.visibilityState === 'visible' && player.playing) requestWake(); };
   document.addEventListener('visibilitychange', onVis);
 
-  const setExercise = (i: number) => {
-    if (i === curEx) return;
-    curEx = i;
-    const row = tl.exercises[i];
-    const { def, primary, secondary } = resolveExercise(row);
-    stage.setExercise(def, primary, secondary);
-    $('#exn', el).textContent = `ESERCIZIO ${i + 1}/${tl.exercises.length}`;
-    $('#name', el).textContent = row.name;
-  };
+  const show = follower(stage, el);
 
   const updateStatic = (seg: Segment) => {
     const ex = tl.exercises[seg.ex];
-    setExercise(seg.ex);
+    show(ex, seg);
+    const load = loadOf(ex, seg.set);
+    $('#exn', el).textContent = `ESERCIZIO ${seg.ex + 1}/${tl.exercises.length}${load ? ` · ${load}` : ''}`;
+    $('#name', el).textContent = ex.name;
     $('#set', el).innerHTML = `${seg.set}<small>/${ex.sets}</small>`;
     // durante i recuperi mostra la ripetizione che sta per iniziare
-    $('#rep', el).innerHTML = `${seg.rep}<small>/${ex.reps}</small>`;
-    const after = ex.reps - seg.rep;
+    $('#rep', el).innerHTML = `${seg.rep}<small>/${seg.reps}</small>`;
+    const after = seg.reps - seg.rep;
     $('#left', el).textContent =
       seg.kind === 'done' ? '' :
       seg.kind === 'phase' ? (after > 0 ? `ne mancano ${after}` : 'ultima!') :
@@ -748,7 +844,7 @@ function workoutView(p: Program) {
     const arrow = seg.kind === 'phase' ? { con: ' ▲', ecc: ' ▼', hold: ' ■' }[seg.phase!.type] : '';
     $('#pname', el).textContent = seg.label + arrow;
     $('#chips', el).innerHTML = seg.kind === 'done' ? '' : phaseChips(ex, seg.kind === 'phase' ? seg.phaseIdx : -1);
-    const nxt = seg.kind === 'rest-ex' || seg.kind === 'rest' ? `Prossimo: ${ex.name} — ${ex.sets}×${ex.reps}` : seg.kind === 'prep' ? (ex.notes || resolveExercise(ex).def.cue) : ex.notes;
+    const nxt = seg.kind === 'rest-ex' || seg.kind === 'rest' ? `Prossimo: ${ex.name} — ${volumeLabel(ex)}` : seg.kind === 'prep' ? (ex.notes || resolveExercise(ex, seg).def.cue) : ex.notes;
     $('#next', el).textContent = nxt;
     if (seg.kind === 'done') doneOverlay();
   };
@@ -757,7 +853,7 @@ function workoutView(p: Program) {
   player.onSegment = (_i, seg) => {
     updateStatic(seg);
     if (seg.kind === 'phase' && seg.phaseIdx === 0 && player.playing) {
-      const key = `${seg.ex}:${seg.set}:${seg.rep}`;
+      const key = `${seg.ex}:${seg.set}:${seg.rep}:${seg.side ?? ''}`;
       if (key !== lastRepKey) {
         lastRepKey = key;
         const n = load('fcg.reps', 0) + 1; save('fcg.reps', n);
@@ -780,7 +876,7 @@ function workoutView(p: Program) {
     $('#trem', el).textContent = '-' + formatTime(tl.duration - player.pos);
     $('#tbar', el).style.width = ((player.pos / tl.duration) * 100).toFixed(2) + '%';
     overlay.textContent = !player.playing && s.kind !== 'done' ? (player.pos === 0 ? 'TOCCA ▶' : 'PAUSA') : '';
-    return { t: st.t, intensity: player.playing || s.kind === 'done' ? st.intensity : st.intensity * 0.6, mirror: s.rep % 2 === 0, idle: life(player.playing, st, player.pos) };
+    return { t: st.t, intensity: player.playing || s.kind === 'done' ? st.intensity : st.intensity * 0.6, idle: life(player.playing, st, player.pos) };
   };
   const life = lifeDriver(stage);
   let lastI = -1;
