@@ -790,8 +790,16 @@ function workoutView(p: Program) {
         <button class="btn warn icon" id="quit" aria-label="Esci">✕</button>
       </div>
       <div class="counters">
-        <div class="counter"><div class="lbl">SERIE</div><div class="val" id="set"></div></div>
-        <div class="counter"><div class="lbl">RIPETIZIONE</div><div class="val" id="rep"></div><div class="left" id="left"></div></div>
+        <div class="counter">
+          <button class="btn ghost step" id="prevset" aria-label="Serie precedente">◀</button>
+          <div class="mid"><div class="lbl">SERIE</div><div class="val" id="set"></div></div>
+          <button class="btn ghost step" id="nextset" aria-label="Serie successiva">▶</button>
+        </div>
+        <div class="counter">
+          <button class="btn ghost step" id="prev" aria-label="Ripetizione precedente">◀</button>
+          <div class="mid"><div class="lbl">RIP.</div><div class="val" id="rep"></div><div class="left" id="left"></div></div>
+          <button class="btn ghost step" id="nextb" aria-label="Ripetizione successiva">▶</button>
+        </div>
       </div>
       <div class="phase-box" id="pbox">
         <div class="phase-line"><span class="phase-name" id="pname"></span><span class="phase-time" id="ptime"></span></div>
@@ -801,9 +809,7 @@ function workoutView(p: Program) {
       <div class="next-up" id="next"></div>
       <div class="total"><span id="tel">0:00</span><div class="bar"><i id="tbar"></i></div><span id="trem"></span></div>
       <div class="controls">
-        <button class="btn ghost icon" id="prev" aria-label="Indietro">⏮</button>
         <button class="btn go icon play" id="play" aria-label="Play/pausa">▶</button>
-        <button class="btn ghost icon" id="nextb" aria-label="Avanti">⏭</button>
         <button class="btn icon ${settings.sfx ? 'on' : 'ghost'}" id="sfx" aria-label="Suoni">♪</button>
         <button class="btn icon ${settings.voice ? 'on' : 'ghost'}" id="vox" aria-label="Voce">🗣</button>
       </div>
@@ -837,8 +843,8 @@ function workoutView(p: Program) {
     const after = seg.reps - seg.rep;
     $('#left', el).textContent =
       seg.kind === 'done' ? '' :
-      seg.kind === 'phase' ? (after > 0 ? `ne mancano ${after}` : 'ultima!') :
-      `da fare: ${after + 1}`;
+      seg.kind === 'phase' ? (after > 0 ? `altre ${after}` : 'ultima!') :
+      `da fare ${after + 1}`;
     const kind = seg.kind === 'phase' ? seg.phase!.type : seg.kind === 'prep' ? 'prep' : seg.kind === 'done' ? 'rest' : 'rest';
     $('#pbox', el).className = 'phase-box ' + kind;
     const arrow = seg.kind === 'phase' ? { con: ' ▲', ecc: ' ▼', hold: ' ■' }[seg.phase!.type] : '';
@@ -904,6 +910,8 @@ function workoutView(p: Program) {
 
   const onKey = (e: KeyboardEvent) => {
     if (e.code === 'Space') { e.preventDefault(); toggle(); }
+    else if (e.shiftKey && e.code === 'ArrowRight') player.skipSet(1);
+    else if (e.shiftKey && e.code === 'ArrowLeft') player.skipSet(-1);
     else if (e.code === 'ArrowRight') player.skip(1);
     else if (e.code === 'ArrowLeft') skipBack();
   };
@@ -919,6 +927,8 @@ function workoutView(p: Program) {
     const t = (e.target as HTMLElement).closest('button');
     if (!t) return;
     if (t.id === 'play') toggle();
+    else if (t.id === 'prevset') player.skipSet(-1);
+    else if (t.id === 'nextset') player.skipSet(1);
     else if (t.id === 'prev') skipBack();
     else if (t.id === 'nextb') player.skip(1);
     else if (t.id === 'reset-view') stage.resetView();

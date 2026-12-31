@@ -108,12 +108,14 @@ a { color: var(--c11); }
 .hud-head .title { flex: 1; min-width: 0; }
 .hud-head .title .px { font-size: 9px; color: var(--c13); }
 .hud-head .title .name { font-size: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.counters { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; }
-.counter { background: var(--c15); padding: 8px 10px; text-align: center; }
+.counters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.counter { background: var(--c15); text-align: center; display: flex; align-items: stretch; }
+.counter .mid { flex: 1; min-width: 0; padding: 8px 0; }
+.counter .step { flex: none; width: 40px; min-height: 48px; padding: 0; font-size: 14px; }
 .counter .lbl { font-family: var(--pixel-font); font-size: 9px; color: var(--c13); }
-.counter .val { font-family: var(--pixel-font); font-size: 26px; margin-top: 6px; }
-.counter .val small { font-size: 12px; color: var(--c13); }
-.counter .left { font-size: 18px; color: var(--c4); margin-top: 2px; }
+.counter .val { font-family: var(--pixel-font); font-size: 22px; white-space: nowrap; margin-top: 6px; }
+.counter .val small { font-size: 10px; color: var(--c13); }
+.counter .left { font-size: 16px; white-space: nowrap; color: var(--c4); margin-top: 2px; }
 .phase-box { padding: 10px 12px; background: var(--c15); border-left: 8px solid var(--c14); }
 .phase-box.con { border-color: var(--con); }
 .phase-box.ecc { border-color: var(--ecc); }

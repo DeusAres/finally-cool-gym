@@ -92,6 +92,35 @@ export class Player {
     this.seek(segs[Math.min(i, segs.length - 1)].start);
   }
 
+  /**
+   * Salta di una serie intera. Avanti: durante la serie va al recupero della prossima, durante
+   * un'attesa la salta e parte. Indietro: inizio della serie, poi (entro 1.5s) quella prima.
+   */
+  skipSet(dir: 1 | -1) {
+    const segs = this.tl.segments;
+    const i = segmentAt(this.tl, this.pos);
+    const key = (s: Segment) => (s.kind === 'done' ? 'done' : `${s.ex}:${s.set}`);
+    /** Prima ripetizione della serie a cui appartiene il segmento j. */
+    const work = (j: number) => {
+      const k = segs.findIndex((s) => s.kind === 'phase' && key(s) === key(segs[j]));
+      return k < 0 ? j : k;
+    };
+    const w = work(i);
+    let to: number;
+    if (dir > 0) {
+      to = i;
+      if (i < w) to = w;
+      else while (to < segs.length - 1 && key(segs[to]) === key(segs[i])) to++;
+    } else if (i > w || (i === w && this.pos - segs[w].start >= 1.5)) {
+      to = segs[i].kind === 'done' ? work(i - 1) : w;
+    } else {
+      to = i;
+      while (to >= 0 && key(segs[to]) === key(segs[i])) to--;
+      to = to < 0 ? 0 : work(to);
+    }
+    this.seek(segs[to].start);
+  }
+
   destroy() {
     this.pause();
   }
