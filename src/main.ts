@@ -33,6 +33,7 @@ const settings: Settings = { sfx: true, voice: true, voicePhases: false, events:
 const applySettings = () => {
   audio.sfxOn = settings.sfx;
   audio.setMix(settings.mix);
+  if (settings.mix && !voice.useClips) voice.stop(); // ultima frase di sistema, prima di passare alle clip
   voice.on = settings.voice;
   voice.useClips = settings.mix;
   save('fcg.settings', settings);
@@ -293,6 +294,7 @@ function home() {
         <button class="btn ghost" id="s-test">Prova</button>
       </div>
       ${settings.mix ? '<div class="muted small">Voce registrata: su iPhone la musica continua (i suoni seguono il tasto silenzioso). Spento: voce di sistema, legge anche i nomi personalizzati ma ferma la musica.</div>' : ''}
+      <div class="muted small" id="audio-info">Audio: voce ${settings.mix ? 'registrata' : 'di sistema'} · ${audio.info} · sintesi ${voice.systemUsed ? 'usata' : 'mai usata'}</div>
       ${voice.supported ? '' : '<div class="errors">Sintesi vocale non supportata da questo browser.</div>'}
     </div>
   </div>`);

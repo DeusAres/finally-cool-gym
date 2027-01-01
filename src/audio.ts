@@ -75,6 +75,7 @@ export class AudioEngine {
   private master: GainNode;
   private live = new Set<OscillatorNode>();
   sfxOn = true;
+  private mix = true;
 
   constructor() {
     this.setMix(true);
@@ -89,13 +90,21 @@ export class AudioEngine {
    * "playback" è il comportamento classico (la musica si interrompe, ma si sente anche col silenzioso).
    */
   setMix(on: boolean) {
+    this.mix = on;
     const s = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
     if (s) try { s.type = on ? 'ambient' : 'playback'; } catch { /* non supportato */ }
   }
 
   /** Va chiamato da un gesto utente (iOS/Chrome). */
   async unlock() {
+    this.setMix(this.mix); // riaffermato prima di riattivare l'audio
     if (this.ctx.state !== 'running') await this.ctx.resume();
+  }
+
+  /** Stato per la riga di diagnosi nelle impostazioni. */
+  get info() {
+    const s = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+    return `sessione ${s ? s.type : 'non supportata'}`;
   }
 
   play(name: Sfx, when = this.ctx.currentTime) {
@@ -156,6 +165,8 @@ export class Voice {
   on = true;
   useClips = true;
   private voice: SpeechSynthesisVoice | null = null;
+  /** La voce di sistema è stata usata da quando la pagina è aperta. */
+  systemUsed = false;
   readonly supported: boolean;
   private buf: AudioBuffer | null = null;
   private loading: Promise<void> | null = null;
@@ -167,13 +178,18 @@ export class Voice {
     this.out = audio.ctx.createGain();
     this.out.gain.value = 1;
     this.out.connect(audio.ctx.destination);
-    if (!('speechSynthesis' in window)) return;
-    const pick = () => {
-      const vs = speechSynthesis.getVoices();
-      this.voice = vs.find((v) => v.lang.toLowerCase().startsWith('it') && v.localService) ?? vs.find((v) => v.lang.toLowerCase().startsWith('it')) ?? null;
-    };
-    pick();
-    speechSynthesis.addEventListener?.('voiceschanged', pick);
+  }
+
+  /**
+   * Unico punto che parla con speechSynthesis. Con le clip non va MAI toccata, nemmeno con cancel():
+   * su iOS la sintesi attiva una propria sessione audio e può fermare la musica.
+   */
+  private speakSystem(u: SpeechSynthesisUtterance) {
+    this.systemUsed = true;
+    const vs = speechSynthesis.getVoices();
+    this.voice ??= vs.find((v) => v.lang.toLowerCase().startsWith('it') && v.localService) ?? vs.find((v) => v.lang.toLowerCase().startsWith('it')) ?? null;
+    if (this.voice) u.voice = this.voice;
+    speechSynthesis.speak(u);
   }
 
   private get system() { return 'speechSynthesis' in window; }
@@ -194,7 +210,7 @@ export class Voice {
     if (this.useClips || !this.system) return;
     const u = new SpeechSynthesisUtterance(' ');
     u.volume = 0;
-    speechSynthesis.speak(u);
+    this.speakSystem(u);
   }
 
   say(s: Speech | string, interrupt = true) {
@@ -209,10 +225,9 @@ export class Voice {
     if (this.useClips || !this.system) return; // niente voce di sistema: fermerebbe la musica
     const u = new SpeechSynthesisUtterance(sp.text);
     u.lang = 'it-IT';
-    if (this.voice) u.voice = this.voice;
     u.rate = 1.1;
     u.pitch = 1.1;
-    speechSynthesis.speak(u);
+    this.speakSystem(u);
   }
 
   private play(parts: string[]) {
@@ -236,7 +251,7 @@ export class Voice {
   stop() {
     for (const s of this.live) { try { s.stop(); } catch { /* già ferma */ } }
     this.live = [];
-    if (this.system) speechSynthesis.cancel();
+    if (!this.useClips && this.systemUsed) speechSynthesis.cancel();
   }
 
   pause() { this.stop(); }
