@@ -213,3 +213,5 @@ body.crt #app { filter: saturate(1.25) contrast(1.08); }
 .pick .chip { cursor: pointer; font-size: 9px; padding: 8px; text-transform: none; }
 .hud, .hud > * { min-width: 0; }
 .pick .chip.active { background: var(--c4); border-color: var(--c4); color: var(--c0); }
+
+#rep { width: 100%; box-sizing: border-box; background: #1a1c2c; color: #f4f4f4; border: 3px solid #566c86; padding: 8px; font: inherit; resize: none; }

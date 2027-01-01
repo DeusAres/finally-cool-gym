@@ -3,7 +3,7 @@ import '@fontsource/vt323/400.css';
 import './style.css';
 
 import demoCsv from './demo.csv?raw';
-import { AudioEngine, hasClip, numClip, Voice, type Speech } from './audio';
+import { AudioEngine, hasClip, numClip, Voice, type Speech , type SessionType } from './audio';
 import { claudePrompt, COLUMNS, CSV_HEADER, EXAMPLE } from './format';
 import { EXERCISES } from './model/exercises';
 import {
@@ -28,11 +28,12 @@ const app = document.getElementById('app')!;
 const audio = new AudioEngine();
 const voice = new Voice(audio);
 
-interface Settings { sfx: boolean; voice: boolean; voicePhases: boolean; events: boolean; place: Place; mix: boolean }
-const settings: Settings = { sfx: true, voice: true, voicePhases: false, events: true, place: 'gym', mix: true, ...load('fcg.settings', {}) };
+interface Settings { sfx: boolean; voice: boolean; voicePhases: boolean; events: boolean; place: Place; mix: boolean; session: SessionType }
+const settings: Settings = { sfx: true, voice: true, voicePhases: false, events: true, place: 'gym', mix: true, session: 'ambient', ...load('fcg.settings', {}) };
 const applySettings = () => {
   audio.sfxOn = settings.sfx;
-  audio.setMix(settings.mix);
+  audio.voiceOn = settings.voice;
+  audio.setSession(settings.mix ? settings.session : 'playback');
   if (settings.mix && !voice.useClips) voice.stop(); // ultima frase di sistema, prima di passare alle clip
   voice.on = settings.voice;
   voice.useClips = settings.mix;
@@ -293,7 +294,10 @@ function home() {
         <button class="btn icon ${settings.mix ? 'on' : 'ghost'}" id="s-mix">Sopra la musica</button>
         <button class="btn ghost" id="s-test">Prova</button>
       </div>
-      ${settings.mix ? '<div class="muted small">Voce registrata: su iPhone la musica continua (i suoni seguono il tasto silenzioso). Spento: voce di sistema, legge anche i nomi personalizzati ma ferma la musica.</div>' : ''}
+      ${settings.mix
+        ? '<div class="muted small">Sopra la musica: voce registrata, i suoni seguono il tasto silenzioso. Spento: voce di sistema, legge anche i nomi personalizzati ma ferma la musica. Con Suoni e Voce spenti l\'audio non viene aperto.</div>'
+        : '<div class="errors">«Sopra la musica» è spento: la musica di altre app si ferma.</div>'}
+      <button class="btn ghost" id="s-music">La musica si ferma? Fai il test</button>
       <div class="muted small" id="audio-info">Audio: voce ${settings.mix ? 'registrata' : 'di sistema'} · ${audio.info} · sintesi ${voice.systemUsed ? 'usata' : 'mai usata'}</div>
       ${voice.supported ? '' : '<div class="errors">Sintesi vocale non supportata da questo browser.</div>'}
     </div>
@@ -389,6 +393,7 @@ function home() {
     else if (t.id === 's-sfx') { settings.sfx = !settings.sfx; applySettings(); home(); }
     else if (t.id === 's-voice') { settings.voice = !settings.voice; applySettings(); home(); }
     else if (t.id === 's-mix') { settings.mix = !settings.mix; applySettings(); home(); }
+    else if (t.id === 's-music') musicTestView();
     else if (t.id === 's-vph') { settings.voicePhases = !settings.voicePhases; applySettings(); home(); }
     else if (t.id === 's-test') {
       audio.unlock().then(() => { audio.play('go'); voice.unlock(); setTimeout(() => voice.say({ text: 'Uno, due, tre. Si parte!', parts: ['p:test'] }), 400); });
@@ -537,6 +542,89 @@ function programView(p: Program) {
 }
 
 // ------------------------------------------------------------ LIBRERIA
+
+/**
+ * Test guidato: su iOS il comportamento con la musica di altre app cambia tra versioni e tra Safari e app
+ * in Home. Prova un pezzo alla volta, chiede se la musica continua e tiene la sessione che funziona.
+ */
+function musicTestView() {
+  let wake: WakeLockSentinel | null = null;
+  let tag: HTMLAudioElement | null = null;
+  const beep = (type: SessionType) => { audio.sfxOn = true; audio.setSession(type); audio.unlock().then(() => audio.play('go')); };
+  const steps: { id: string; name: string; run: () => void }[] = [
+    { id: 'apertura', name: 'Solo app aperta, nessun suono', run: () => {} },
+    { id: 'schermo', name: 'Schermo sempre acceso, nessun suono', run: () => { navigator.wakeLock?.request('screen').then((w) => { wake = w; }, () => {}); } },
+    { id: 'ambient', name: 'Bip, sessione ambient', run: () => beep('ambient') },
+    { id: 'auto', name: 'Bip, sessione auto', run: () => beep('auto') },
+    { id: 'transient', name: 'Bip, sessione transient', run: () => beep('transient') },
+    { id: 'voce', name: 'Voce registrata, sessione ambient', run: () => {
+      audio.voiceOn = voice.on = voice.useClips = true;
+      audio.setSession('ambient');
+      audio.unlock().then(() => voice.say({ text: '', parts: ['p:test'] }));
+    } },
+    { id: 'file', name: 'File audio, sessione ambient', run: () => { audio.setSession('ambient'); tag = new Audio(beepWav()); tag.play().catch(() => {}); } },
+  ];
+  const res: Record<string, string> = {};
+  let i = 0;
+  let ran = false;
+  const reset = () => {
+    voice.stop();
+    audio.close();
+    wake?.release(); wake = null;
+    tag?.pause(); tag = null;
+  };
+  reset();
+  const standalone = matchMedia('(display-mode: standalone)').matches || !!(navigator as Navigator & { standalone?: boolean }).standalone;
+  const ios = navigator.userAgent.match(/(?:OS|Version)[ /](\d+[._]\d+(?:[._]\d+)?)/)?.[1]?.replace(/_/g, '.') ?? '?';
+  const report = () => `${versionLabel()} | ${standalone ? 'app in Home' : 'browser'} | versione ${ios} | ${audio.info} | ${steps.map((s) => `${s.id}: ${res[s.id] ?? '-'}`).join(', ')}`;
+  const el = mount('<div class="screen"><div class="topbar"><button class="btn ghost icon" id="back">◀</button><h2>TEST MUSICA</h2></div><div class="panel stack" id="mt"></div></div>');
+  const draw = () => {
+    const s = steps[i];
+    if (s) {
+      $('#mt', el).innerHTML = `
+        <h2>${i + 1}/${steps.length} · ${s.name}</h2>
+        <div>1. Fai partire la musica dalla tua app e torna qui.</div>
+        <button class="btn ${ran ? 'ghost' : 'go'}" id="run">2. ${ran ? 'Ripeti la prova' : 'Avvia la prova'}</button>
+        ${ran ? `<div>3. La musica sta ancora suonando?</div>
+        <div class="row"><button class="btn go" id="yes">Sì, continua</button><button class="btn" id="no">No, si è fermata</button></div>` : ''}`;
+      return;
+    }
+    const good = (['ambient', 'auto', 'transient'] as const).find((k) => res[k] === 'ok');
+    if (good) { settings.session = good; settings.mix = true; }
+    applySettings();
+    $('#mt', el).innerHTML = `
+      <h2>RISULTATO</h2>
+      <div>${good
+        ? `Da ora l'app usa la sessione «${good}», con cui la musica è continuata.`
+        : 'Con ogni tipo di suono la musica si ferma. Per tenerla accesa spegni Suoni e Voce: l\'allenamento va avanti con timer e modello, senza aprire l\'audio.'}</div>
+      <textarea id="rep" readonly rows="6"></textarea>
+      <div class="row"><button class="btn go" id="copy">Copia risultato</button>${good ? '' : '<button class="btn" id="mute">Spegni suoni e voce</button>'}</div>`;
+    $<HTMLTextAreaElement>('#rep', el).value = report();
+  };
+  draw();
+  el.onclick = (e) => {
+    const t = (e.target as HTMLElement).closest('button');
+    if (!t) return;
+    if (t.id === 'back') home();
+    else if (t.id === 'run') { reset(); steps[i].run(); ran = true; draw(); }
+    else if (t.id === 'yes' || t.id === 'no') { res[steps[i].id] = t.id === 'yes' ? 'ok' : 'FERMA'; reset(); i++; ran = false; draw(); }
+    else if (t.id === 'copy') navigator.clipboard?.writeText(report()).then(() => toast('Risultato copiato'), () => toast('Copia non riuscita: seleziona il testo'));
+    else if (t.id === 'mute') { settings.sfx = settings.voice = false; applySettings(); home(); }
+  };
+  cleanup = () => { reset(); applySettings(); };
+}
+
+/** Breve bip in un file WAV (per provare l'elemento audio). */
+function beepWav() {
+  const sr = 8000, n = sr / 2;
+  const d = new DataView(new ArrayBuffer(44 + n));
+  const str = (o: number, t: string) => [...t].forEach((c, k) => d.setUint8(o + k, c.charCodeAt(0)));
+  str(0, 'RIFF'); d.setUint32(4, 36 + n, true); str(8, 'WAVEfmt '); d.setUint32(16, 16, true);
+  d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, sr, true); d.setUint32(28, sr, true);
+  d.setUint16(32, 1, true); d.setUint16(34, 8, true); str(36, 'data'); d.setUint32(40, n, true);
+  for (let k = 0; k < n; k++) d.setUint8(44 + k, 128 + Math.round(40 * Math.sin((k / sr) * 2 * Math.PI * 660)));
+  return URL.createObjectURL(new Blob([d.buffer], { type: 'audio/wav' }));
+}
 
 function trophiesView() {
   const got = unlocked();
@@ -691,7 +779,7 @@ function previewView(row: ExerciseRow, back: () => void, pick = false) {
     if (t.id === 'back') back();
     else if (t.id === 'play') { player.toggle(); t.textContent = player.playing ? '❚❚' : '▶'; }
     else if (t.id === 'reset-view') stage.resetView();
-    else if (t.id === 'sfx') { settings.sfx = !settings.sfx; applySettings(); t.className = `btn icon ${settings.sfx ? 'on' : 'ghost'}`; }
+    else if (t.id === 'sfx') { settings.sfx = !settings.sfx; applySettings(); audio.unlock(); t.className = `btn icon ${settings.sfx ? 'on' : 'ghost'}`; }
     else if (t.id === 'slow') { slow = !slow; t.className = `btn ${slow ? 'on' : 'ghost'}`; makePlayer(); }
   };
 
@@ -898,7 +986,8 @@ function workoutView(p: Program) {
     b.className = `btn icon play ${player.playing ? 'ghost' : 'go'}`;
   };
   const toggle = async () => {
-    if (!player.playing) { voice.unlock(); await requestWake(); }
+    // l'audio si sblocca subito, dentro il gesto: niente attese prima
+    if (!player.playing) { audio.unlock(); voice.unlock(); requestWake(); }
     else { wake?.release(); }
     await player.toggle();
     setPlayBtn();
@@ -910,8 +999,7 @@ function workoutView(p: Program) {
   };
 
   // se il sistema sospende l'audio (chiamata, blocco schermo iOS) mettiamo in pausa davvero
-  const onCtxState = () => { if (audio.ctx.state !== 'running' && player.playing) { player.pause(); setPlayBtn(); } };
-  audio.ctx.addEventListener('statechange', onCtxState);
+  audio.onState = () => { if (audio.needed && audio.opened && audio.ctx.state !== 'running' && player.playing) { player.pause(); setPlayBtn(); } };
 
   const onKey = (e: KeyboardEvent) => {
     if (e.code === 'Space') { e.preventDefault(); toggle(); }
@@ -937,8 +1025,8 @@ function workoutView(p: Program) {
     else if (t.id === 'prev') skipBack();
     else if (t.id === 'nextb') player.skip(1);
     else if (t.id === 'reset-view') stage.resetView();
-    else if (t.id === 'sfx') { settings.sfx = !settings.sfx; applySettings(); t.className = `btn icon ${settings.sfx ? 'on' : 'ghost'}`; }
-    else if (t.id === 'vox') { settings.voice = !settings.voice; applySettings(); t.className = `btn icon ${settings.voice ? 'on' : 'ghost'}`; if (!settings.voice) voice.pause(); }
+    else if (t.id === 'sfx') { settings.sfx = !settings.sfx; applySettings(); audio.unlock(); t.className = `btn icon ${settings.sfx ? 'on' : 'ghost'}`; }
+    else if (t.id === 'vox') { settings.voice = !settings.voice; applySettings(); audio.unlock(); voice.unlock(); t.className = `btn icon ${settings.voice ? 'on' : 'ghost'}`; if (!settings.voice) voice.pause(); }
     else if (t.id === 'quit') {
       if (player.pos <= 0 || player.pos >= tl.duration) return programView(p);
       const was = player.playing;
@@ -959,7 +1047,7 @@ function workoutView(p: Program) {
     wake?.release();
     document.removeEventListener('visibilitychange', onVis);
     window.removeEventListener('keydown', onKey);
-    audio.ctx.removeEventListener('statechange', onCtxState);
+    audio.onState = null;
   };
 }
 

@@ -70,50 +70,80 @@ const SFX: Record<Sfx, Note[]> = {
   ufo: Array.from({ length: 16 }, (_, i) => [N('C5') * Math.pow(2, Math.sin(i * 0.9) * 0.5), i * 0.06, 0.06, 'sine', 0.8] as Note),
 };
 
+export type SessionType = 'ambient' | 'auto' | 'transient' | 'playback';
+type Session = { type: string; state?: string };
+const session = () => (navigator as Navigator & { audioSession?: Session }).audioSession;
+const setSession = (t: SessionType) => { const s = session(); if (s) try { s.type = t; } catch { /* non supportato */ } };
+
+/**
+ * Motore audio. L'AudioContext nasce solo al primo suono voluto e dentro un gesto: su iOS è l'apertura
+ * dell'audio che può fermare la musica di altre app, quindi con suoni e voce spenti non si apre nulla.
+ */
 export class AudioEngine {
-  ctx: AudioContext;
-  private master: GainNode;
+  private _ctx: AudioContext | null = null;
+  private master!: GainNode;
   private live = new Set<OscillatorNode>();
   sfxOn = true;
-  private mix = true;
+  voiceOn = true;
+  private type: SessionType = 'ambient';
+  /** Cambio di stato del contesto (chiamata in arrivo, blocco schermo). */
+  onState: (() => void) | null = null;
 
-  constructor() {
-    this.setMix(true);
-    this.ctx = new AudioContext({ latencyHint: 'interactive' });
-    this.master = this.ctx.createGain();
+  get ctx(): AudioContext {
+    if (this._ctx) return this._ctx;
+    setSession(this.type); // prima di creare il contesto
+    const c = this._ctx = new AudioContext({ latencyHint: 'interactive' });
+    this.master = c.createGain();
     this.master.gain.value = 0.18;
-    this.master.connect(this.ctx.destination);
+    this.master.connect(c.destination);
+    c.addEventListener('statechange', () => { if (c === this._ctx) this.onState?.(); });
+    return c;
   }
 
+  get opened() { return !!this._ctx; }
+  get needed() { return this.sfxOn || this.voiceOn; }
+
   /**
-   * iOS/Safari (Audio Session API): "ambient" suona sopra la musica di altre app senza fermarla;
-   * "playback" è il comportamento classico (la musica si interrompe, ma si sente anche col silenzioso).
+   * Tipo di sessione (Audio Session API, iOS/Safari): "ambient" suona sopra la musica di altre app;
+   * "playback" la interrompe, ma si sente anche col telefono in silenzioso.
    */
-  setMix(on: boolean) {
-    this.mix = on;
-    const s = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
-    if (s) try { s.type = on ? 'ambient' : 'playback'; } catch { /* non supportato */ }
+  setSession(type: SessionType) {
+    this.type = type;
+    setSession(type);
   }
 
   /** Va chiamato da un gesto utente (iOS/Chrome). */
   async unlock() {
-    this.setMix(this.mix); // riaffermato prima di riattivare l'audio
-    if (this.ctx.state !== 'running') await this.ctx.resume();
+    if (!this.needed) return;
+    const c = this.ctx;
+    setSession(this.type);
+    if (c.state === 'running') return;
+    // su iOS resume() può restare in attesa finché un'altra app tiene l'audio: non deve bloccare l'allenamento
+    await Promise.race([c.resume().catch(() => {}), new Promise((r) => setTimeout(r, 700))]);
+  }
+
+  /** Chiude l'audio: la musica di altre app può riprendere. */
+  close() {
+    const c = this._ctx;
+    this._ctx = null;
+    this.live.clear();
+    c?.close().catch(() => {});
   }
 
   /** Stato per la riga di diagnosi nelle impostazioni. */
   get info() {
-    const s = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
-    return `sessione ${s ? s.type : 'non supportata'}`;
+    const s = session();
+    return `sessione ${s ? s.type : 'non supportata'} · audio ${this._ctx ? this._ctx.state : 'chiuso'}`;
   }
 
-  play(name: Sfx, when = this.ctx.currentTime) {
+  play(name: Sfx, when?: number) {
     if (SFX[name]) this.playNotes(SFX[name], when);
   }
 
   /** Sequenza di note libera (melodie delle sorprese). */
-  playNotes(notes: Note[], when = this.ctx.currentTime) {
-    if (!this.sfxOn) return;
+  playNotes(notes: Note[], when?: number) {
+    if (!this.sfxOn || !this._ctx || this._ctx.state !== 'running') return;
+    when ??= this.ctx.currentTime;
     for (const [freq, at, dur, wave = 'square', vol = 0.6] of notes) {
       const t = when + at;
       const osc = this.ctx.createOscillator();
@@ -170,14 +200,10 @@ export class Voice {
   readonly supported: boolean;
   private buf: AudioBuffer | null = null;
   private loading: Promise<void> | null = null;
-  private out: GainNode;
   private live: AudioBufferSourceNode[] = [];
 
   constructor(private audio: AudioEngine) {
     this.supported = true;
-    this.out = audio.ctx.createGain();
-    this.out.gain.value = 1;
-    this.out.connect(audio.ctx.destination);
   }
 
   /**
@@ -206,7 +232,8 @@ export class Voice {
 
   /** iOS: audio e prima frase devono partire da un gesto utente. */
   unlock() {
-    this.load();
+    if (!this.on) return;
+    if (this.useClips) this.load();
     if (this.useClips || !this.system) return;
     const u = new SpeechSynthesisUtterance(' ');
     u.volume = 0;
@@ -231,6 +258,7 @@ export class Voice {
   }
 
   private play(parts: string[]) {
+    if (!this.on || !this.audio.opened || this.audio.ctx.state !== 'running') return;
     const ctx = this.audio.ctx;
     let t = ctx.currentTime + 0.03;
     for (const key of parts) {
@@ -239,7 +267,7 @@ export class Voice {
       const [at, dur] = c;
       const src = ctx.createBufferSource();
       src.buffer = this.buf;
-      src.connect(this.out);
+      src.connect(ctx.destination);
       // margine: l'encoder mp3 può spostare l'inizio di qualche decina di ms (attorno c'è silenzio)
       src.start(t, Math.max(0, at - 0.03), dur + 0.07);
       this.live.push(src);

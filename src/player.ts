@@ -1,5 +1,5 @@
-// Player: un solo orologio (AudioContext.currentTime) guida timer, suoni, voce e modello.
-// Pausa = AudioContext.suspend(): il tempo si congela per tutto, anche per i suoni già in coda.
+// Player: un solo orologio (performance.now) guida timer, suoni, voce e modello. Non dipende dall'audio:
+// l'allenamento va avanti anche se i suoni sono spenti o iOS non concede l'audio.
 
 import { AudioEngine, Voice, type Sfx, type Speech } from './audio';
 import { segmentAt, type Segment, type Timeline } from './program';
@@ -28,12 +28,13 @@ export class Player {
     this.events = buildCues(tl, !!opts.loop);
   }
 
-  get ctx() { return this.audio.ctx; }
+  private get now() { return performance.now() / 1000; }
+  private lastTick = 0;
 
   /** Posizione corrente nella timeline (secondi). */
   get pos(): number {
     if (!this.playing) return this.pausedPos;
-    const p = this.ctx.currentTime - this.t0;
+    const p = this.now - this.t0;
     if (this.opts.loop && this.tl.duration > 0) return p % this.tl.duration;
     return Math.min(p, this.tl.duration);
   }
@@ -41,8 +42,10 @@ export class Player {
   async play() {
     if (this.playing) return;
     await this.audio.unlock();
-    this.t0 = this.ctx.currentTime - this.pausedPos;
+    if (this.playing || this.dead) return;
+    this.t0 = this.now - this.pausedPos;
     this.playing = true;
+    this.lastTick = this.now;
     this.resetEventPtr(this.pausedPos);
     this.timer = window.setInterval(() => this.tick(), 40);
     this.tick();
@@ -57,7 +60,7 @@ export class Player {
     this.voice.pause();
   }
 
-  toggle() { this.playing ? this.pause() : this.play(); }
+  async toggle() { if (this.playing) this.pause(); else await this.play(); }
 
   seek(pos: number) {
     pos = Math.max(0, Math.min(pos, this.tl.duration));
@@ -65,7 +68,7 @@ export class Player {
     this.voice.pause();
     this.lastSeg = -1;
     if (this.playing) {
-      this.t0 = this.ctx.currentTime - pos;
+      this.t0 = this.now - pos;
       this.resetEventPtr(pos);
       this.tick();
     } else {
@@ -121,20 +124,26 @@ export class Player {
     this.seek(segs[to].start);
   }
 
+  private dead = false;
+
   destroy() {
+    this.dead = true;
     this.pause();
   }
 
   private resetEventPtr(pos: number) {
     this.evPtr = this.events.findIndex((e) => e.time >= pos - 0.001);
     if (this.evPtr < 0) this.evPtr = this.events.length;
-    this.loopBase = this.opts.loop ? Math.floor((this.ctx.currentTime - this.t0) / this.tl.duration) : 0;
+    this.loopBase = this.opts.loop ? Math.floor((this.now - this.t0) / this.tl.duration) : 0;
   }
   private loopBase = 0;
 
   private tick() {
     if (!this.playing) return;
-    const now = this.ctx.currentTime;
+    const now = this.now;
+    // pagina congelata dal sistema (schermo bloccato, app in background): il tempo perso non conta
+    if (now - this.lastTick > 3) this.t0 += now - this.lastTick;
+    this.lastTick = now;
     const raw = now - this.t0;
 
     // suoni: programmati con precisione sul clock audio
@@ -148,7 +157,7 @@ export class Player {
       const ev = this.events[this.evPtr];
       const abs = ev.time + this.loopBase * dur;
       if (abs > raw + LOOKAHEAD) break;
-      if (abs >= raw - 0.05) this.audio.play(ev.sfx, this.t0 + abs);
+      if (abs >= raw - 0.05) this.cue(ev.sfx, abs - raw);
       this.evPtr++;
     }
 
@@ -162,6 +171,11 @@ export class Player {
       clearInterval(this.timer);
       this.onEnd?.();
     }
+  }
+
+  /** Programma un suono fra `delay` secondi sul clock audio. */
+  private cue(sfx: Sfx, delay: number) {
+    if (this.audio.opened) this.audio.play(sfx, this.audio.ctx.currentTime + Math.max(0, delay));
   }
 
   private emitSegment(i: number, speak: boolean) {
