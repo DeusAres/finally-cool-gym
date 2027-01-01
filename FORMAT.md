@@ -91,7 +91,7 @@ Il primo attrezzo è quello usato se la colonna è vuota; `+` = mobile intercamb
 | `calf_raise` | `none`, `dumbbells`, `kettlebells`, `barbell` | `single_leg` | – |
 | `pushup` | – | `wide`, `diamond`, `knees` | – |
 | `knee_pushup` | – | – | – |
-| `shoulder_press` | `dumbbells`, `dumbbell`, `kettlebell`, `kettlebells`, `band`, `barbell` | `seated` | `both` |
+| `shoulder_press` | `dumbbells`, `dumbbell`, `kettlebell`, `kettlebells`, `band`, `barbell` | `seated`, `half_kneeling` (solo `kettlebell`/`dumbbell`) | `both` |
 | `triceps_ext` | `dumbbells`, `dumbbell`, `kettlebell`, `barbell` | `seated` | `both` |
 | `pullup` | – | `wide`, `close`, `chin_up` | – |
 | `bent_row` | `dumbbells`, `dumbbell`, `kettlebell`, `kettlebells`, `band`, `barbell` | – | `both` |
@@ -123,11 +123,12 @@ Il primo attrezzo è quello usato se la colonna è vuota; `+` = mobile intercamb
 | `band_row` | `band` | – | `both` |
 | `band_curl` | `band` | – | `both` |
 | `kb_floor_press` | `kettlebell`, `dumbbell`, `dumbbells`, `kettlebells` | – | `each` |
-| `kb_supported_row` | `kettlebell`, `dumbbell`, `+chair`, `+bench` | – | `each` |
+| `kb_supported_row` | `kettlebell`, `dumbbell`, `+chair`, `+bench` | `wide` (gomito largo) | `each` |
 | `prone_y_raise` | – | – | – |
 | `doorway_press_hold` | – (serve il telaio di una porta) | – | – |
 | `wall_slide` | – (serve un muro) | – | – |
 | `kb_suitcase_hold` | `kettlebell`, `dumbbell` | – | `each` |
+| `kb_suitcase_march` | `kettlebell`, `dumbbell` | – | `each` |
 
 `squat`, `sumo_squat`, `goblet_squat` e `back_squat` (e i vari curl) sono la stessa famiglia: chiedendo a uno l'attrezzo
 di un altro, l'app passa da sola al movimento giusto.

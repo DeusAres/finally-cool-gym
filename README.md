@@ -8,7 +8,7 @@ con i muscoli coinvolti evidenziati. Nessun server: i programmi arrivano da file
 
 - **Timer, suoni, voce e modello 3D sincronizzati** su un unico orologio (`AudioContext`), con pausa/ripresa e salto ±ripetizione
 - **Modello 3D ruotabile** (trascina / pizzica), rendering a bassa risoluzione per l'effetto pixel art
-- **45 movimenti** a corpo libero e con attrezzi (manubri, kettlebell, bilanciere, elastico, palla medica, panca, box, sbarra)
+- **46 movimenti** a corpo libero e con attrezzi (manubri, kettlebell, bilanciere, elastico, palla medica, panca, box, sbarra)
 - **Palestra open space** arredata attorno al manichino, con il cielo dell'ora reale alle finestre (qualcosa reagisce al tocco)
 - **Attrezzo, posizione e lato dal CSV**: lo stesso esercizio con manubri, kettlebell, bilanciere o elastico, da seduto, a una gamba, a braccia alterne o un lato per volta; il modello cambia presa e assetto. Superserie, piramidali e carichi
 - **Recuperi e pause vivi**: il manichino posa l'attrezzo e fa cose sue, in palestra capitano eventi a sorpresa (disattivabili)

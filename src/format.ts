@@ -2,7 +2,7 @@
 
 import { EXERCISES } from './model/exercises';
 import { MUSCLES } from './model/mannequin';
-import { FURN_LABEL, equipOptions, furnOptions, sideModes, toolOf, VARIANT_LABEL, variantOptions } from './model/variants';
+import { FURN_LABEL, equipOptions, furnOptions, sideModes, toolOf, VARIANT_LABEL, VARIANT_LABEL_FOR, variantOptions, variantTools, type VariantId } from './model/variants';
 
 export const CSV_HEADER = 'program,exercise_id,name,sets,reps,phases,rest_reps,rest_sets,rest_after,prep,equipment,variant,side,rest_sides,load,group,muscles,notes';
 
@@ -47,13 +47,14 @@ export function exerciseOptions(id: string) {
 export function claudePrompt(): string {
   const exs = Object.values(EXERCISES).map((e) => {
     const o = exerciseOptions(e.id);
+    o.variant = o.variant.map((v) => { const t = variantTools(e.id, v as VariantId); return t ? `${v} (solo ${t.join('/')})` : v; });
     const f = (k: keyof typeof o) => (o[k].length ? ` | ${k}: ${o[k].join(', ')}` : '');
     const need = e.hang ? 'sbarra' : e.furniture && !furnOptions(e.id).length ? FURN_LABEL[e.furniture.kind] : '';
     return `- ${e.id}: ${e.name} [${e.category}]${f('equipment')}${f('variant')}${f('side')}${need ? ` | serve: ${need}` : ''}`;
   }).join('\n');
   const mus = Object.keys(MUSCLES).join(', ');
   const cols = COLUMNS.map(([c, d, def]) => `- ${c}: ${d}${def ? ` (default: ${def})` : ''}`).join('\n');
-  const vars = Object.entries(VARIANT_LABEL).map(([k, v]) => `${k} (${v})`).join(', ');
+  const vars = Object.entries(VARIANT_LABEL).map(([k, v]) => `${k} (${v}${Object.entries(VARIANT_LABEL_FOR).filter(([x]) => x.endsWith(`__${k}`)).map(([x, l]) => `; in ${x.split('__')[0]}: ${l}`).join('')})`).join(', ');
   return `Creami un programma di allenamento come file CSV per l'app "Finally Cool Gym".
 Le mie esigenze: [DESCRIVI QUI obiettivi, livello, attrezzatura, tempo disponibile, giorni]
 

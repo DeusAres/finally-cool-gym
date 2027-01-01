@@ -44,8 +44,17 @@ export const VARIANT_LABEL = {
   hammer: 'presa a martello',
   chin_up: 'presa supina',
   high: 'a braccia tese',
+  half_kneeling: 'in ginocchio',
 } as const;
 export type VariantId = keyof typeof VARIANT_LABEL;
+
+/** Dove la stessa variante vuol dire altro (esercizio__variante). */
+export const VARIANT_LABEL_FOR: Record<string, string> = {
+  kb_supported_row__wide: 'a gomito largo',
+};
+export const variantLabel = (id: string, v: VariantId) => VARIANT_LABEL_FOR[`${id}__${v}`] ?? VARIANT_LABEL[v];
+/** Clip registrata della variante. */
+export const variantClip = (id: string, v: VariantId) => `v:${`${id}__${v}` in VARIANT_LABEL_FOR ? `${id}__${v}` : v}`;
 
 export const SIDE_LABEL: Record<Side, string> = { L: 'LATO SINISTRO', R: 'LATO DESTRO' };
 
@@ -132,6 +141,9 @@ const seated = (def: ExerciseDef): VariantPatch => {
     set: { support: { groups: ['pelvis'], y: BENCH_H }, furniture: { kind: 'bench', at: ['sacrum'], pose: 'a', dz: -0.3 } },
   };
 };
+
+/** Mezza posizione in ginocchio: ginocchio destro a terra, piede sinistro avanti. */
+const KNEEL = { hipFlexL: 88, knL: 88, ankL: 0, hipFlexR: 0, knR: 100, ankR: 35 };
 
 const E = EXERCISES;
 const legsOf = (id: string) => ({ pose: { a: E[id].a, b: E[id].b } });
@@ -239,7 +251,21 @@ const OPT: Record<string, Options> = {
       band: both(undefined, FOOT_BANDS),
       barbell: { kind: 'none', set: { prop: 'barbell', grip: { frame: 'chest', a: [0.27, 0.25, 0.15], b: [0.27, 0.8, 0.02], pole: [0.5, -1, 0.15] } } },
     },
-    variants: { seated: seated(E.shoulder_press) },
+    variants: {
+      seated: seated(E.shoulder_press),
+      half_kneeling: {
+        with: ['kettlebell', 'dumbbell'],
+        pose: {
+          a: P({ ...KNEEL, shFlexR: 25, shAbdR: 6, elR: 140, shFlexL: 0, shAbdL: 8, elL: 8 }),
+          b: P({ ...KNEEL, shFlexR: 170, shAbdR: 4, elR: 5, shFlexL: 0, shAbdL: 8, elL: 8 }),
+        },
+        set: {
+          anchor: 'footL', contacts: [['footL'], ['kneeR', 'footR']], mat: true, view: 40,
+          primary: ['front_delts', 'side_delts'], secondary: ['triceps', 'abs', 'obliques', 'glutes'],
+          cue: 'Stringi il gluteo della gamba a terra e tieni le costole chiuse: se la lombare si inarca, fermati più in basso.',
+        },
+      },
+    },
   },
   triceps_ext: {
     tool: 'dumbbells', kind: 'arms',
@@ -292,6 +318,19 @@ const OPT: Record<string, Options> = {
   kb_supported_row: {
     tool: 'kettlebell', kind: 'sided', native: 'R', mode: 'each', furniture: ['chair', 'bench'],
     equip: { dumbbell: { set: { prop: 'dumbbell-1', propHand: { side: 'R', neutral: true } } } },
+    variants: {
+      wide: {
+        // gomito in fuori: braccio nel piano della schiena, avambraccio a piombo, palmo verso i piedi
+        arms: {
+          a: P({ shFlexL: E.kb_supported_row.a.shFlexL, shAbdL: 4, elL: 8, shFlexR: 62, shAbdR: 6, elR: 0, wrTwistR: 90 }),
+          b: P({ shFlexL: E.kb_supported_row.a.shFlexL, shAbdL: 4, elL: 8, shFlexR: 0, shAbdR: 70, shTwistR: -24, elR: 82, wrTwistR: 90 }),
+        },
+        set: {
+          palmsBack: true, primary: ['rear_delts', 'traps'], secondary: ['lats', 'biceps'], view: -35,
+          cue: 'Porta il gomito in fuori e non verso il fianco. Busto fermo e spalla lontana dall\'orecchio. Se il peso è troppo riduci le ripetizioni.',
+        },
+      },
+    },
   },
   reverse_fly: { tool: 'dumbbells', kind: 'arms', equip: { none: { set: NO_TOOL } } },
   band_pull_apart: { tool: 'band' },
@@ -328,6 +367,10 @@ const OPT: Record<string, Options> = {
   // ------------------------------------------------------------ core e cardio
   plank: { tool: 'none', variants: { high: { pose: { a: E.pushup.b, b: E.pushup.b }, set: { contacts: undefined, plantHands: E.pushup.plantHands, mat: false, cue: 'Mani sotto le spalle, braccia tese, bacino in linea.' } } } },
   kb_suitcase_hold: {
+    tool: 'kettlebell', kind: 'sided', native: 'R', mode: 'each',
+    equip: { dumbbell: { set: { prop: 'dumbbell-1', propHand: { side: 'R', neutral: true } } } },
+  },
+  kb_suitcase_march: {
     tool: 'kettlebell', kind: 'sided', native: 'R', mode: 'each',
     equip: { dumbbell: { set: { prop: 'dumbbell-1', propHand: { side: 'R', neutral: true } } } },
   },
@@ -375,7 +418,7 @@ const VARIANT_ALIAS: Record<string, VariantId | ''> = {
   indietro: 'reverse', backward: 'reverse', avanti: 'forward', in_avanti: 'forward', da_terra: 'conventional',
   larga: 'wide', wide_grip: 'wide', presa_larga: 'wide', stretta: 'close', narrow: 'close', close_grip: 'close', presa_stretta: 'close',
   diamante: 'diamond', ginocchia: 'knees', knee: 'knees', martello: 'hammer', neutral: 'hammer', chinup: 'chin_up', supinated: 'chin_up', supina: 'chin_up',
-  braccia_tese: 'high', high_plank: 'high',
+  in_ginocchio: 'half_kneeling', mezzo_ginocchio: 'half_kneeling', half_kneel: 'half_kneeling', gomito_largo: 'wide', braccia_tese: 'high', high_plank: 'high',
 };
 export function parseVariant(src: string): VariantId | '' | null {
   const k = clean(src);
@@ -402,6 +445,7 @@ export function equipOptions(id: string): Equip[] {
   const o = optOf(id);
   return [...new Set([o.tool, ...Object.keys(o.equip ?? {})])] as Equip[];
 }
+export const variantTools = (id: string, v: VariantId) => optOf(id).variants?.[v]?.with;
 export const variantOptions = (id: string) => Object.keys(optOf(id).variants ?? {}) as VariantId[];
 export const furnOptions = (id: string): Furn[] => optOf(id).furniture ?? [];
 
@@ -411,6 +455,9 @@ const NEAR: Partial<Record<Equip, Equip>> = { dumbbell: 'dumbbells', dumbbells: 
 export function fit(id: string, c: Choice): { id: string; equip: Equip; furn?: Furn; variant: VariantId | ''; notes: string[] } {
   const notes: string[] = [];
   let equip = c.equip ?? toolOf(id);
+  // attrezzo non indicato: se la variante non esiste con quello di base, il primo che va bene
+  const only = !c.equip && c.variant ? optOf(id).variants?.[c.variant]?.with : undefined;
+  if (only && !only.includes(equip)) equip = only[0];
   if (!EXERCISES[id]) return { id, equip: 'none', variant: '', notes };
   if (!equipOptions(id).includes(equip)) {
     const fam = optOf(id).family;
@@ -526,6 +573,7 @@ export function resolveDef(id0: string, name: string, c: Choice = {}, side?: Sid
   if (f.equip !== o.tool) d = apply(d, o.equip?.[f.equip]);
   if (v?.set?.cue) d = { ...d, cue: v.set.cue };
   if (v?.set?.neutral && d.prop === 'dumbbells') d = { ...d, prop: 'dumbbells-neutral' };
+  if (v?.set?.palmsBack && d.propHand) d = { ...d, propHand: { ...d.propHand, neutral: false } };
   if (v?.set?.neutral && d.propHand) d = { ...d, propHand: { ...d.propHand, neutral: true } };
 
   if (f.furn && d.furniture && f.furn !== d.furniture.kind) {
@@ -563,7 +611,7 @@ export function displayName(id: string, c: Choice = {}): string {
   const def = EXERCISES[f.id];
   if (!def) return id;
   const parts = [def.name];
-  if (f.variant) parts.push(VARIANT_LABEL[f.variant]);
+  if (f.variant) parts.push(variantLabel(f.id, f.variant));
   if (equipOptions(f.id).length > 1 && !(f.equip === 'none' && toolOf(f.id) === 'none')) parts.push(EQUIP_LABEL[f.equip]);
   return parts.join(' ');
 }

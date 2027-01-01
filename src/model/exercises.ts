@@ -32,6 +32,8 @@ export interface ExerciseDef {
   propHand?: { side: 'L' | 'R'; out?: number; neutral?: boolean };
   /** Presa neutra (palmi uno verso l'altro) per i manubri. */
   neutral?: boolean;
+  /** Palmo verso i piedi: il manubrio resta di traverso. */
+  palmsBack?: boolean;
   /** Centra in orizzontale sul bacino e non sull'ingombro (così cambiando lato il corpo non scivola). */
   centerX?: boolean;
   /** Due gruppi di appoggio: il corpo si inclina finché toccano terra entrambi. */
@@ -485,6 +487,14 @@ const LIST: ExerciseDef[] = [
     anchor: 'feet', prop: 'kettlebell-1', propHand: { side: 'R', out: 0.03 }, view: -20,
     primary: ['obliques', 'abs'], secondary: ['forearms', 'traps', 'glutes'],
     cue: 'Resta alto come se ti tirassero dalla testa, senza inclinarti verso il peso. Prendi e riponi il peso su una sedia, così non ti pieghi fino a terra.',
+  },
+  {
+    id: 'kb_suitcase_march', name: 'Marcia a valigia', category: 'Core',
+    a: P({ shAbdR: 7, elR: 0, shAbdL: 7, elL: 8, flatFeet: true }),
+    b: P({ hipFlexL: 90, knL: 90, shAbdR: 7, elR: 0, shAbdL: 7, elL: 8 }),
+    anchor: 'footR', prop: 'kettlebell-1', propHand: { side: 'R', out: 0.03 }, view: -30,
+    primary: ['obliques', 'abs'], secondary: ['glutes', 'forearms', 'traps'],
+    cue: 'Sale sempre il ginocchio opposto al peso. Movimento lento, senza inclinarti verso il peso. Se perdi l\'equilibrio sfiora il muro con la mano libera.',
   },
 ];
 

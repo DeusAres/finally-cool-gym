@@ -7,7 +7,7 @@ import { AudioEngine, hasClip, numClip, Voice, type Speech } from './audio';
 import { claudePrompt, COLUMNS, CSV_HEADER, EXAMPLE } from './format';
 import { EXERCISES } from './model/exercises';
 import {
-  displayName, EQUIP_LABEL, equipOptions, FURN_LABEL, resolveDef, SIDE_LABEL, sideModes, toolOf, VARIANT_LABEL, variantOptions, fit,
+  displayName, EQUIP_LABEL, equipOptions, FURN_LABEL, resolveDef, SIDE_LABEL, sideModes, variantClip, variantLabel, variantOptions, variantTools, fit,
   type Equip, type Side, type SideMode, type VariantId,
 } from './model/variants';
 import { MUSCLES, normalizeMuscle, type MuscleId } from './model/mannequin';
@@ -189,7 +189,7 @@ function setupChips(row: ExerciseRow) {
   const furn = f.furn ?? EXERCISES[f.id].furniture?.kind;
   if (furn) out.push(FURN_LABEL[furn]);
   const vs = (row.variants ?? []).filter((v, _i, a) => v || a.length > 1);
-  if (vs.length) out.push(vs.map((v) => (v ? VARIANT_LABEL[v] : 'standard')).join(row.variantEvery === 'set' ? ' → ' : ' / '));
+  if (vs.length) out.push(vs.map((v) => (v ? variantLabel(f.id, v) : 'standard')).join(row.variantEvery === 'set' ? ' → ' : ' / '));
   const m = sideMode(row);
   if (m !== 'both') out.push(SIDE_MODE_LABEL[m]);
   if (row.loads) out.push(row.loads.join(' → '));
@@ -639,7 +639,7 @@ function previewView(row: ExerciseRow, back: () => void, pick = false) {
       `<div class="pick"><span class="muted small">${col}</span>${opts.map(([v, l]) => `<button class="chip${v === cur ? ' active' : ''}" data-${k}="${v}" title="${v}">${esc(l)}</button>`).join('')}</div>`);
     const modes = sideModes(row.exerciseId, c);
     $('#picker', el).innerHTML =
-      line('eq', 'equipment', equipOptions(row.exerciseId).map((e) => [e, e]), row.equip ?? toolOf(row.exerciseId)) +
+      line('eq', 'equipment', equipOptions(row.exerciseId).map((e) => [e, e]), fit(row.exerciseId, c).equip) +
       line('va', 'variant', [['', 'standard'], ...variantOptions(row.exerciseId).map((v) => [v, v] as [string, string])], c.variant ?? '') +
       line('si', 'side', modes.map((m) => [m, m]), sideMode(row));
     const r = resolveExercise(row);
@@ -676,6 +676,9 @@ function previewView(row: ExerciseRow, back: () => void, pick = false) {
     if (eq !== undefined || va !== undefined || si !== undefined) {
       if (eq !== undefined) row.equip = eq as Equip;
       if (va !== undefined) row.variants = va ? [va as VariantId] : undefined;
+      // la variante vuole un altro attrezzo: lo cambia da sola
+      const tools = va ? variantTools(row.exerciseId, va as VariantId) : undefined;
+      if (tools && row.equip && !tools.includes(row.equip)) row.equip = undefined;
       if (si !== undefined) row.side = si as SideMode;
       // combinazione impossibile: torna allo standard e lo dice
       const f = fit(row.exerciseId, { equip: row.equip, variant: row.variants?.[0] });
@@ -709,7 +712,7 @@ function follower(stage: Stage, el: HTMLElement) {
     // la camera cambia lato solo se ci si resta per un po' (non a ogni ripetizione)
     stage.setExercise(def, primary, secondary, row !== cur, seg.mode !== 'alt');
     cur = row; key = def.key;
-    const v = (row.variants?.length ?? 0) > 1 ? (seg.variant ? VARIANT_LABEL[seg.variant] : 'standard') : '';
+    const v = (row.variants?.length ?? 0) > 1 ? (seg.variant ? variantLabel(row.exerciseId, seg.variant) : 'standard') : '';
     badge.textContent = [seg.mode !== 'both' && seg.side ? SIDE_LABEL[seg.side] : '', v].filter(Boolean).join(' · ');
     badge.dataset.side = seg.mode !== 'both' ? seg.side ?? '' : '';
   };
@@ -725,7 +728,7 @@ function exClip(ex: ExerciseRow): string[] {
   const v = ex.variants?.length === 1 ? ex.variants[0] : '';
   const f = fit(ex.exerciseId, { equip: ex.equip, furn: ex.furn, variant: v });
   const parts = [`ex:${f.id}`];
-  if (f.variant) parts.push(`v:${f.variant}`);
+  if (f.variant) parts.push(variantClip(f.id, f.variant));
   if (displayName(f.id, { equip: f.equip }).endsWith(EQUIP_LABEL[f.equip])) parts.push(`q:${f.equip}`);
   return parts.filter(hasClip);
 }
@@ -744,7 +747,7 @@ function speakFor(seg: Segment, tl: Timeline): Speech | null {
     : seg.mode === 'alt' ? { text: 'Alternando i lati.', parts: ['p:alternando'] }
     : seg.side === 'L' ? { text: 'Lato sinistro.', parts: ['p:lato_sinistro'] } : { text: 'Lato destro.', parts: ['p:lato_destro'] };
   const manyV = (ex.variants?.length ?? 0) > 1 && ex.variantEvery === 'set' && seg.variant;
-  const variant: Speech | null = manyV ? { text: `${VARIANT_LABEL[seg.variant as VariantId]}.`, parts: [`v:${seg.variant}`] } : null;
+  const variant: Speech | null = manyV ? { text: `${variantLabel(ex.exerciseId, seg.variant as VariantId)}.`, parts: [variantClip(ex.exerciseId, seg.variant as VariantId)] } : null;
   const repsTxt: Speech | null = seg.reps > 1 ? { text: `${seg.reps} ripetizioni.`, parts: [numClip(seg.reps), 'p:ripetizioni'] } : null;
   switch (seg.kind) {
     case 'prep':

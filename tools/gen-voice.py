@@ -72,7 +72,7 @@ def exercises():
 
 def labels(const):
     src = (ROOT / 'src' / 'model' / 'variants.ts').read_text()
-    body = re.search(r'export const ' + const + r'[^{]*\{(.*?)\n\}', src, re.S).group(1)
+    body = re.search(r'export const ' + const + r'\b[^{]*\{(.*?)\n\}', src, re.S).group(1)
     return re.findall(r"(\w+): '((?:[^'\\]|\\.)*)'", body)
 
 
@@ -94,6 +94,7 @@ def main():
     items.update({f'ex:{i}': name.replace("\\'", "'") for i, name in exercises()})
     items.update({f'q:{k}': v for k, v in labels('EQUIP_LABEL')})
     items.update({f'v:{k}': v for k, v in labels('VARIANT_LABEL')})
+    items.update({f'v:{k}': v for k, v in labels('VARIANT_LABEL_FOR')})
     rate = voice.config.sample_rate
     pcm = array('h')
     index = {}
