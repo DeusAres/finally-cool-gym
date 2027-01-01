@@ -2,7 +2,7 @@
 
 import { EXERCISES } from './model/exercises';
 import { MUSCLES } from './model/mannequin';
-import { equipOptions, furnOptions, sideModes, toolOf, VARIANT_LABEL, variantOptions } from './model/variants';
+import { FURN_LABEL, equipOptions, furnOptions, sideModes, toolOf, VARIANT_LABEL, variantOptions } from './model/variants';
 
 export const CSV_HEADER = 'program,exercise_id,name,sets,reps,phases,rest_reps,rest_sets,rest_after,prep,equipment,variant,side,rest_sides,load,group,muscles,notes';
 
@@ -48,7 +48,8 @@ export function claudePrompt(): string {
   const exs = Object.values(EXERCISES).map((e) => {
     const o = exerciseOptions(e.id);
     const f = (k: keyof typeof o) => (o[k].length ? ` | ${k}: ${o[k].join(', ')}` : '');
-    return `- ${e.id}: ${e.name} [${e.category}]${f('equipment')}${f('variant')}${f('side')}`;
+    const need = e.hang ? 'sbarra' : e.furniture && !furnOptions(e.id).length ? FURN_LABEL[e.furniture.kind] : '';
+    return `- ${e.id}: ${e.name} [${e.category}]${f('equipment')}${f('variant')}${f('side')}${need ? ` | serve: ${need}` : ''}`;
   }).join('\n');
   const mus = Object.keys(MUSCLES).join(', ');
   const cols = COLUMNS.map(([c, d, def]) => `- ${c}: ${d}${def ? ` (default: ${def})` : ''}`).join('\n');

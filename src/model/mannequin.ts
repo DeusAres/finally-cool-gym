@@ -10,7 +10,9 @@ export type PoseKey =
   | 'elL' | 'elR'
   | 'hipFlexL' | 'hipFlexR' | 'hipAbdL' | 'hipAbdR' | 'hipRotL' | 'hipRotR'
   | 'knL' | 'knR' | 'ankL' | 'ankR'
-  | 'shTwistL' | 'shTwistR' | 'liftY';
+  | 'shTwistL' | 'shTwistR' | 'liftY'
+  | 'side' // busto piegato di lato (+ = verso destra)
+  | 'wrTwistL' | 'wrTwistR' | 'wrExtL' | 'wrExtR'; // polso: rotazione del palmo (+ = verso l'esterno a braccio alzato), estensione
 
 export type Pose = Partial<Record<PoseKey, number>>;
 /** Attrezzo impugnato: i manubri sono attaccati agli avambracci, gli altri li posiziona lo Stage tra le mani. */
@@ -268,19 +270,19 @@ export class Mannequin {
       this.part(el, [0, 0, -0.006], [0.037, 0.037, 0.037], undefined, undefined, 'elbow' + side); // gomito
       this.painted('forearm' + side, el, LIMBS.forearm(DIM.forearm, sx));
       // mano: palmo + dita + pollice (palmo rivolto verso il corpo)
-      const hy2 = -DIM.forearm;
-      this.part(el, [0, hy2 - 0.035, 0], [0.016, 0.038, 0.034], D, undefined, 'hand' + side);
-      this.part(el, [0, hy2 - 0.085, 0], [0.012, 0.03, 0.03], D, undefined, 'hand' + side); // dita (ingombro)
+      const wr = this.joint('wr' + side, el, 0, -DIM.forearm);
+      this.part(wr, [0, -0.035, 0], [0.016, 0.038, 0.034], D, undefined, 'hand' + side);
+      this.part(wr, [0, -0.085, 0], [0.012, 0.03, 0.03], D, undefined, 'hand' + side); // dita (ingombro)
       for (const fz of [-0.022, -0.007, 0.008, 0.022]) {
         const f = limb(0.05, 0.0085, D);
-        f.position.set(0, hy2 - 0.065, fz);
+        f.position.set(0, -0.065, fz);
         f.rotation.x = 0.15;
-        el.add(f);
+        wr.add(f);
       }
       const th = limb(0.045, 0.01, D);
-      th.position.set(-sx * 0.01, hy2 - 0.02, 0.03);
+      th.position.set(-sx * 0.01, -0.02, 0.03);
       th.rotation.set(-0.6, 0, sx * 0.3);
-      el.add(th);
+      wr.add(th);
       this.probe('hand' + side, el, 0, -DIM.forearm - DIM.hand, 0);
       this.probe('grip' + side, el, 0, -DIM.forearm - 0.045, 0.004);
       this.probe('sh' + side, sh, 0, 0, 0);
@@ -333,8 +335,8 @@ export class Mannequin {
     const d = THREE.MathUtils.degToRad;
     const v = (k: PoseKey) => d(p[k] ?? 0);
     this.pelvis.rotation.set(v('rootX'), v('rootY'), v('rootZ'), 'XYZ');
-    this.j.spine.rotation.set(v('spine') * 0.5, 0, 0);
-    this.j.chest.rotation.set(v('spine') * 0.5 + v('chest'), 0, 0);
+    this.j.spine.rotation.set(v('spine') * 0.5, 0, v('side') * 0.5);
+    this.j.chest.rotation.set(v('spine') * 0.5 + v('chest'), 0, v('side') * 0.5);
     this.j.neck.rotation.set(v('neck'), 0, 0);
     for (const s of ['L', 'R'] as const) {
       const sx = s === 'L' ? 1 : -1;
@@ -344,6 +346,7 @@ export class Mannequin {
       const tw = v(`shTwist${s}`);
       if (tw) sh.quaternion.multiply(this.tmpQ.setFromAxisAngle(Y_AXIS, sx * tw));
       this.j['el' + s].rotation.set(-v(`el${s}`), 0, 0);
+      this.j['wr' + s].rotation.set(0, -sx * v(`wrTwist${s}`), sx * v(`wrExt${s}`), 'YXZ');
       this.j['hip' + s].rotation.set(-v(`hipFlex${s}`), -sx * v(`hipRot${s}`), sx * v(`hipAbd${s}`));
       this.j['kn' + s].rotation.set(v(`kn${s}`), 0, 0);
       this.j['ank' + s].rotation.set(v(`ank${s}`), 0, 0);
@@ -393,6 +396,13 @@ export class Mannequin {
       v.copy(p.local).applyMatrix4(p.parent.matrixWorld);
       if (v.y < min) min = v.y;
     }
+    return min;
+  }
+
+  /** z minima (mondo) di alcuni gruppi: dove la schiena incontra un muro alle spalle. */
+  surfaceMinZ(groups: string[]): number {
+    let min = Infinity;
+    for (const p of this.surface) if (groups.includes(p.group)) min = Math.min(min, this.tmpV.copy(p.local).applyMatrix4(p.parent.matrixWorld).z);
     return min;
   }
 

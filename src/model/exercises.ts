@@ -51,15 +51,15 @@ export interface ExerciseDef {
   /** Altezza delle mani a terra (plantHands): default pavimento. */
   handsY?: number;
   /** Panca o box sotto il corpo: centrata sui probe indicati (posa A, B o intermedia), spostata di dx/dz. */
-  furniture?: { kind: 'bench' | 'box' | 'chair'; at: string[]; pose?: 'a' | 'b' | 'mid'; dx?: number; dz?: number; across?: boolean; /** Sedia girata di 180° (schienale dietro). */ turn?: boolean };
+  furniture?: { kind: 'bench' | 'box' | 'chair' | 'door' | 'wall'; at: string[]; pose?: 'a' | 'b' | 'mid'; dx?: number; dz?: number; across?: boolean; /** Sedia girata di 180° (schienale dietro). */ turn?: boolean };
   /** Angolo azimutale iniziale della camera in gradi (0 = frontale). */
   view?: number;
   cue: string;
 }
 
 /** Espande le chiavi simmetriche: shFlex -> shFlexL + shFlexR, ecc. */
-const SYM = ['shFlex', 'shAbd', 'shRot', 'shTwist', 'el', 'hipFlex', 'hipAbd', 'hipRot', 'kn', 'ank'];
-type SymKey = 'shFlex' | 'shAbd' | 'shRot' | 'shTwist' | 'el' | 'hipFlex' | 'hipAbd' | 'hipRot' | 'kn' | 'ank';
+const SYM = ['shFlex', 'shAbd', 'shRot', 'shTwist', 'el', 'hipFlex', 'hipAbd', 'hipRot', 'kn', 'ank', 'wrTwist', 'wrExt'];
+type SymKey = 'shFlex' | 'shAbd' | 'shRot' | 'shTwist' | 'el' | 'hipFlex' | 'hipAbd' | 'hipRot' | 'kn' | 'ank' | 'wrTwist' | 'wrExt';
 type PoseIn = Pose & Partial<Record<SymKey, number>> & { flatFeet?: boolean };
 
 export function P(p: PoseIn): Pose {
@@ -88,7 +88,7 @@ export function mirrorPose(p: Pose): Pose {
   for (const [k, v] of Object.entries(p) as [PoseKey, number][]) {
     if (k.endsWith('L')) out[(k.slice(0, -1) + 'R') as PoseKey] = v;
     else if (k.endsWith('R')) out[(k.slice(0, -1) + 'L') as PoseKey] = v;
-    else if (k === 'rootY' || k === 'rootZ') out[k] = -v;
+    else if (k === 'rootY' || k === 'rootZ' || k === 'side') out[k] = -v;
     else out[k] = v;
   }
   return out;
@@ -101,6 +101,9 @@ const KNEES = ['kneeL', 'kneeR', 'shinL', 'shinR'];
 const PUSH_POLE: [number, number, number] = [0.45, -0.85, -0.25];
 export const BENCH_H = 0.44;
 export const CHAIR_H = 0.46;
+
+/** Nel telaio della porta: mani ferme contro i montanti, si lavora solo di tensione. */
+const DOOR = P({ hipFlex: 5, kn: 10, hipAbd: 5, shAbd: 72, shTwist: 90, el: 92, wrTwist: 90, wrExt: 13, flatFeet: true });
 
 const LIST: ExerciseDef[] = [
   // ------------------------------------------------------------ GAMBE
@@ -458,6 +461,30 @@ const LIST: ExerciseDef[] = [
     anchor: 'sacrum', mat: true, view: 35,
     primary: ['traps', 'rear_delts'], secondary: ['side_delts'],
     cue: 'Porta le scapole verso le tasche posteriori; non inarcare la lombare e non alzare le gambe; movimento lento con pausa di 2 secondi in alto.',
+  },
+  {
+    id: 'doorway_press_hold', name: 'Spinta isometrica nel telaio', category: 'Spinta',
+    a: DOOR, b: DOOR,
+    anchor: 'feet', furniture: { kind: 'door', at: ['shL', 'shR'] }, view: 20,
+    primary: ['side_delts', 'triceps'], secondary: ['front_delts', 'traps'],
+    cue: 'Spingi i montanti verso l\'esterno al massimo che riesci senza dolore, continuando a respirare; scapole basse, addome e glutei contratti. Fermati se senti dolore alla schiena o alla gamba.',
+  },
+  {
+    id: 'wall_slide', name: 'Scivolamenti al muro', category: 'Tirata',
+    a: P({ hipFlex: 14, kn: 15, shAbd: 150, el: 20, flatFeet: true }),
+    b: P({ hipFlex: 14, kn: 15, shAbd: 60, el: 100, flatFeet: true }),
+    anchor: 'feet', furniture: { kind: 'wall', at: ['back'] }, view: 30,
+    grip: { frame: 'chest', a: [0.395, 0.79, -0.085], b: [0.558, 0.366, -0.085], pole: [1, -0.9, -0.24] },
+    primary: ['traps', 'rear_delts'], secondary: ['side_delts'],
+    cue: 'Costole chiuse e mento leggermente rientrato. Se le mani si staccano dal muro riduci l\'ampiezza, senza inarcare la lombare.',
+  },
+  {
+    id: 'kb_suitcase_hold', name: 'Tenuta a valigia', category: 'Core',
+    a: P({ side: 5, kn: 5, hipFlex: 3, shAbdR: 12, elR: 0, shAbdL: 4, elL: 8, flatFeet: true }),
+    b: P({ side: 0, kn: 5, hipFlex: 3, shAbdR: 7, elR: 0, shAbdL: 7, elL: 8, flatFeet: true }),
+    anchor: 'feet', prop: 'kettlebell-1', propHand: { side: 'R', out: 0.03 }, view: -20,
+    primary: ['obliques', 'abs'], secondary: ['forearms', 'traps', 'glutes'],
+    cue: 'Resta alto come se ti tirassero dalla testa, senza inclinarti verso il peso. Prendi e riponi il peso su una sedia, così non ti pieghi fino a terra.',
   },
 ];
 

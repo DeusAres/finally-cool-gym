@@ -13,7 +13,7 @@ import type { Pose, PoseKey } from './mannequin';
 // ---------------------------------------------------------------- vocabolario
 
 export type Equip = 'none' | 'dumbbells' | 'dumbbell' | 'kettlebells' | 'kettlebell' | 'barbell' | 'band' | 'medball';
-export type Furn = 'bench' | 'box' | 'chair';
+export type Furn = 'bench' | 'box' | 'chair' | 'door' | 'wall';
 export type Side = 'L' | 'R';
 /** both = insieme; left/right = solo quel lato; alt = cambia a ogni ripetizione; alt_set = a ogni serie; each = tutta la serie per lato. */
 export type SideMode = 'both' | 'left' | 'right' | 'alt' | 'alt_set' | 'each';
@@ -49,8 +49,8 @@ export type VariantId = keyof typeof VARIANT_LABEL;
 
 export const SIDE_LABEL: Record<Side, string> = { L: 'LATO SINISTRO', R: 'LATO DESTRO' };
 
-const FURN_H: Record<Furn, number> = { bench: BENCH_H, chair: CHAIR_H, box: 0.5 };
-export const FURN_LABEL: Record<Furn, string> = { bench: 'panca', box: 'box', chair: 'sedia' };
+const FURN_H: Record<Furn, number> = { bench: BENCH_H, chair: CHAIR_H, box: 0.5, door: 0, wall: 0 };
+export const FURN_LABEL: Record<Furn, string> = { bench: 'panca', box: 'box', chair: 'sedia', door: 'telaio di una porta', wall: 'muro' };
 
 // ---------------------------------------------------------------- modifiche
 
@@ -327,6 +327,10 @@ const OPT: Record<string, Options> = {
 
   // ------------------------------------------------------------ core e cardio
   plank: { tool: 'none', variants: { high: { pose: { a: E.pushup.b, b: E.pushup.b }, set: { contacts: undefined, plantHands: E.pushup.plantHands, mat: false, cue: 'Mani sotto le spalle, braccia tese, bacino in linea.' } } } },
+  kb_suitcase_hold: {
+    tool: 'kettlebell', kind: 'sided', native: 'R', mode: 'each',
+    equip: { dumbbell: { set: { prop: 'dumbbell-1', propHand: { side: 'R', neutral: true } } } },
+  },
   side_plank: { tool: 'none', kind: 'sided', native: 'R', mode: 'each' },
   dead_bug: { tool: 'none', kind: 'sided', native: 'L', mode: 'alt' },
   bird_dog: { tool: 'none', kind: 'sided', native: 'L', mode: 'alt' },
@@ -347,6 +351,7 @@ const EQUIP_ALIAS: Record<string, Equip | Furn | 'ok'> = {
   barbell: 'barbell', bilanciere: 'barbell', band: 'band', bands: 'band', resistance_band: 'band', elastico: 'band', banda: 'band', banda_elastica: 'band', elastici: 'band',
   medball: 'medball', medicine_ball: 'medball', med_ball: 'medball', palla: 'medball', palla_medica: 'medball',
   bench: 'bench', panca: 'bench', box: 'box', chair: 'chair', sedia: 'chair',
+  door: 'door', doorway: 'door', door_frame: 'door', telaio: 'door', porta: 'door', wall: 'wall', muro: 'wall', parete: 'wall',
   mat: 'ok', tappetino: 'ok', bar: 'ok', sbarra: 'ok', pullup_bar: 'ok',
 };
 
@@ -358,8 +363,8 @@ export function parseEquipment(src: string): { equip?: Equip; furn?: Furn; unkno
     if (!k) continue;
     const v = EQUIP_ALIAS[k];
     if (!v) out.unknown.push(raw.trim());
-    else if (v === 'bench' || v === 'box' || v === 'chair') out.furn = v;
-    else if (v !== 'ok' && (!out.equip || out.equip === 'none')) out.equip = v;
+    else if (v in FURN_LABEL) out.furn = v as Furn;
+    else if (v !== 'ok' && (!out.equip || out.equip === 'none')) out.equip = v as Equip;
   }
   return out;
 }

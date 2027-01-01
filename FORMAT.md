@@ -125,6 +125,9 @@ Il primo attrezzo è quello usato se la colonna è vuota; `+` = mobile intercamb
 | `kb_floor_press` | `kettlebell`, `dumbbell`, `dumbbells`, `kettlebells` | – | `each` |
 | `kb_supported_row` | `kettlebell`, `dumbbell`, `+chair`, `+bench` | – | `each` |
 | `prone_y_raise` | – | – | – |
+| `doorway_press_hold` | – (serve il telaio di una porta) | – | – |
+| `wall_slide` | – (serve un muro) | – | – |
+| `kb_suitcase_hold` | `kettlebell`, `dumbbell` | – | `each` |
 
 `squat`, `sumo_squat`, `goblet_squat` e `back_squat` (e i vari curl) sono la stessa famiglia: chiedendo a uno l'attrezzo
 di un altro, l'app passa da sola al movimento giusto.

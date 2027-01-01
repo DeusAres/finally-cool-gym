@@ -56,6 +56,8 @@ export class Stage {
   private bench: THREE.Group;
   private box: THREE.Group;
   private chair: THREE.Group;
+  private door: THREE.Group;
+  private wall: THREE.Group;
   private furnitureBox = new THREE.Box3();
   private supportY = 0;
   private headTaps: number[] = [];
@@ -157,8 +159,10 @@ export class Stage {
     this.bench = makeBench();
     this.box = makeBox();
     this.chair = makeChair();
-    this.bench.visible = this.box.visible = this.chair.visible = false;
-    this.scene.add(this.bench, this.box, this.chair);
+    this.door = makeDoor();
+    this.wall = makeWall();
+    this.hideFurniture();
+    this.scene.add(this.bench, this.box, this.chair, this.door, this.wall);
 
     this.aura = new THREE.PointLight(0xffcd75, 0, 3, 1.5);
     this.scene.add(this.aura);
@@ -260,7 +264,8 @@ export class Stage {
     }
     // dove si mette a riposare: accanto a panca/box, altrimenti al centro
     this.idleSpot.set(this.o.x, this.o.z);
-    if (def.furniture) this.idleSpot.set(this.furnitureBox.max.x + 0.75, (this.furnitureBox.min.z + this.furnitureBox.max.z) / 2);
+    if (def.furniture?.kind === 'door' || def.furniture?.kind === 'wall') this.idleSpot.set(this.o.x, this.o.z + 0.9);
+    else if (def.furniture) this.idleSpot.set(this.furnitureBox.max.x + 0.75, (this.furnitureBox.min.z + this.furnitureBox.max.z) / 2);
 
     if (this.orbit) this.orbit.target = this.moveBox(def).getCenter(new THREE.Vector3()).setY(this.controls.target.y);
     if (resetView) {
@@ -299,7 +304,7 @@ export class Stage {
   /** Ingombro di tutto il movimento, mobile compreso. */
   private moveBox(def: ExerciseDef) {
     const box = new THREE.Box3();
-    if (this.bench.visible || this.box.visible || this.chair.visible) box.copy(this.furnitureBox);
+    if (this.bench.visible || this.box.visible || this.chair.visible || this.door.visible) box.copy(this.furnitureBox);
     for (const t of [0, 0.5, 1]) {
       this.solve(lerpPose(def.a, def.b, t), true, t);
       box.union(this.man.surfaceBox());
@@ -307,9 +312,13 @@ export class Stage {
     return box;
   }
 
+  private hideFurniture() {
+    for (const o of [this.bench, this.box, this.chair, this.door, this.wall]) o.visible = false;
+  }
+
   private furnitureObj(def: ExerciseDef) {
     const k = def.furniture?.kind;
-    return k === 'bench' ? this.bench : k === 'chair' ? this.chair : k === 'box' ? this.box : null;
+    return k === 'bench' ? this.bench : k === 'chair' ? this.chair : k === 'box' ? this.box : k === 'door' ? this.door : k === 'wall' ? this.wall : null;
   }
 
   private anchorWorld(): THREE.Vector3 {
@@ -475,7 +484,7 @@ export class Stage {
   }
 
   private placeFurniture(def: ExerciseDef) {
-    this.bench.visible = this.box.visible = this.chair.visible = false;
+    this.hideFurniture();
     const f = def.furniture;
     if (!f) return;
     const pose = f.pose === 'a' ? def.a : f.pose === 'b' ? def.b : lerpPose(def.a, def.b, 0.5);
@@ -483,10 +492,18 @@ export class Stage {
     const c = new THREE.Vector3();
     for (const p of f.at) c.add(p === 'handL' || p === 'handR' ? this.handTarget[p.slice(-1) as 'L' | 'R'] : this.man.probeWorld(p));
     c.multiplyScalar(1 / f.at.length);
-    const o = f.kind === 'bench' ? this.bench : f.kind === 'chair' ? this.chair : this.box;
+    const o = this.furnitureObj(def)!;
     o.visible = true;
     o.position.set(c.x + (f.dx ?? 0), this.floorY, c.z + (f.dz ?? 0));
     o.rotation.y = f.across ? Math.PI / 2 : f.turn ? Math.PI : 0;
+    if (f.kind === 'door') {
+      // montanti a contatto con i palmi
+      const half = (this.man.surfaceBox().max.x - this.man.surfaceBox().min.x) / 2;
+      const [l, r, top] = o.children;
+      l.position.x = half + 0.05; r.position.x = -half - 0.05;
+      top.scale.x = 2 * half + 0.2;
+    }
+    if (f.kind === 'wall') o.position.z = this.man.surfaceMinZ(['pelvis', 'abdomen', 'chest', 'head']);
     if (f.kind === 'box') o.scale.y = Math.max(0.05, def.support ? this.supportY : def.handsY ?? Math.max(...(def.contactY ?? [0.5])));
     o.updateMatrixWorld(true);
     this.furnitureBox.setFromObject(o);
@@ -672,7 +689,8 @@ export class Stage {
     this.man.showProp('none');
     for (const o of Object.values(this.props)) o.visible = false;
     this.bands.forEach((b) => (b.visible = false));
-    this.mat.visible = this.bar.visible = this.bench.visible = this.box.visible = this.chair.visible = false;
+    this.mat.visible = this.bar.visible = false;
+    this.hideFurniture();
     this.free = new FreeController(this.gym, (id) => this.gym.ach(id), (msg, sfx) => this.gym.emit({ msg, sfx }));
     this.gym.flags.free = true;
     this.gym.onEmote = (id) => this.free?.playEmote(id);
@@ -894,6 +912,34 @@ function makeBench() {
 }
 
 /** Sedia (appoggio per la mano): seduta alta CHAIR_H, schienale verso +z. */
+/** Telaio di una porta: due montanti (spostati a misura) e l'architrave. */
+function makeDoor() {
+  const g = new THREE.Group();
+  const wood = toon(0x8b5a2b), light = toon(0xc28a52);
+  for (let i = 0; i < 2; i++) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.15, 0.16), wood);
+    post.position.y = 1.075;
+    g.add(post);
+  }
+  const top = new THREE.Mesh(new THREE.BoxGeometry(1, 0.1, 0.16), light);
+  top.position.y = 2.2;
+  g.add(top);
+  g.traverse((o) => { o.castShadow = true; o.receiveShadow = true; });
+  return g;
+}
+
+/** Pezzo di parete liscia: la faccia utile è a z = 0. */
+function makeWall() {
+  const g = new THREE.Group();
+  const panel = new THREE.Mesh(new THREE.BoxGeometry(2, 2.3, 0.1), toon(0xe0c097));
+  panel.position.set(0, 1.15, -0.05);
+  const skirt = new THREE.Mesh(new THREE.BoxGeometry(2, 0.1, 0.11), toon(0x566c86));
+  skirt.position.set(0, 0.05, -0.05);
+  g.add(panel, skirt);
+  g.traverse((o) => { o.castShadow = true; o.receiveShadow = true; });
+  return g;
+}
+
 function makeChair() {
   const g = new THREE.Group();
   const wood = toon(0xc28a52), dark = toon(0x8b5a2b);
